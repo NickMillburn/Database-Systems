@@ -1,0 +1,15 @@
+/* style.css - the look of every page. No logic in here. */
+body { font-family: sans-serif; max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+nav { background: #eee; padding: 8px 12px; }
+nav a, nav span { margin-left: 14px; }
+nav span { color: #555; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+th, td { border-bottom: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+th { background: #f4f4f4; }
+label { display: inline-block; margin: 4px 10px 4px 0; }
+form.stacked label { display: block; margin-top: 10px; }
+form.stacked input { display: block; width: 300px; padding: 5px; }
+form.inline { display: inline; }
+.error { color: red; }
+.success { color: green; font-weight: bold; }
+.hint { color: #555; font-size: 14px; }
