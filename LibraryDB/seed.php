@@ -21,7 +21,7 @@
 require_once __DIR__ . "/web/db.php";
 
 // empty the tables, children first so the foreign keys allow it
-foreach (["fine", "reservation", "checkout", "book", "user"] as $table) {
+foreach (["fine", "checkout_request", "reservation", "checkout", "book", "user"] as $table) {
     run("DELETE FROM $table");
 }
 
@@ -81,11 +81,16 @@ run("INSERT INTO reservation (book_id, user_id, reserved_date) VALUES
     (6,  2, CURDATE() - INTERVAL 2 DAY),
     (10, 3, CURDATE() - INTERVAL 1 DAY)");
 
+// ---- check out requests ----
+// dave has asked for Sapiens (book 13), which is on the shelf. It shows on the admin desk.
+run("INSERT INTO checkout_request (user_id, book_id, requested_date) VALUES
+    (5, 13, CURDATE())");
+
 // ---- fines ----
 // bob returned The Great Gatsby 4 days late and has paid. carol's fine is unpaid.
 run("INSERT INTO fine (user_id, amount, reason, issued_date, paid_date) VALUES
     (3, 1.00, 'overdue', CURDATE() - INTERVAL 12 DAY, CURDATE() - INTERVAL 10 DAY),
     (4, 5.00, 'damaged', CURDATE() - INTERVAL 28 DAY, NULL)");
 
-echo "Seeded: 5 users, 16 books, 8 checkouts, 2 reservations, 2 fines.\n";
+echo "Seeded: 5 users, 16 books, 8 checkouts, 2 reservations, 1 request, 2 fines.\n";
 echo "Logins: admin / admin123, and alice, bob, carol, dave / password\n";

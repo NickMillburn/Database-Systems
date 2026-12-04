@@ -7,6 +7,9 @@
  * A signed-in patron also gets a button on each row:
  *   Reserve             when every copy is checked out and nobody has reserved it
  *   Remove reservation  when the reservation on it is their own
+ *   Request check out   when a copy is on the shelf. This adds a row to
+ *                       checkout_request, which the admin sees on the admin desk.
+ *   Cancel request      when they have already requested it
  *
  * THE RESERVE RULES (checked here on the server, not only by hiding the button)
  *   1. a book that already has a reservation cannot be reserved again
@@ -51,7 +54,39 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && $is_patron) {
         // user_id is in the WHERE, so a patron can only remove their own reservation
         $removed = run("DELETE FROM reservation WHERE book_id = ? AND user_id = ?", "ii", [$book_id, $user["user_id"]]);
         $message = $removed ? "Reservation removed." : "";
+    } elseif ($action == "request") {
+        // ask the admin to check this book out to me. Only for a book that is on the shelf.
+        $book = rows("SELECT title, copies_available, reserved_by FROM book_status WHERE book_id = ?", "i", [$book_id]);
+        if (!$book) {
+            $error = "That book does not exist.";
+        } elseif ($book[0]["copies_available"] < 1 || $book[0]["reserved_by"] !== null) {
+            $error = $book[0]["title"] . " is not on the shelf, so it cannot be requested.";
+        } else {
+            try {
+                run(
+                    "INSERT INTO checkout_request (user_id, book_id, requested_date) VALUES (?, ?, CURDATE())",
+                    "ii",
+                    [$user["user_id"], $book_id]
+                );
+                $message = "Requested " . $book[0]["title"] . ". An admin will check it out to you.";
+            } catch (mysqli_sql_exception $e) {
+                // UNIQUE (user_id, book_id) refused a second request for the same book
+                $error = "You have already requested " . $book[0]["title"] . ".";
+            }
+        }
+    } elseif ($action == "cancel_request") {
+        $removed = run("DELETE FROM checkout_request WHERE book_id = ? AND user_id = ?", "ii", [$book_id, $user["user_id"]]);
+        $message = $removed ? "Request cancelled." : "";
     }
+}
+
+// the books this patron has already asked for, so those rows show Cancel request
+$requested = [];
+if ($is_patron) {
+    $requested = array_column(
+        rows("SELECT book_id FROM checkout_request WHERE user_id = ?", "i", [$user["user_id"]]),
+        "book_id"
+    );
 }
 
 // ---- Section 2: read the search fields from the URL ----
@@ -122,7 +157,7 @@ show_messages($error, $message);
 </form>
 
 <p class="hint"><?php echo count($books); ?> result(s).
-<?php if (!$user): ?>Log in as a patron to reserve a checked-out item.<?php endif; ?></p>
+<?php if (!$user): ?>Log in as a patron to request an available item or reserve a checked-out one.<?php endif; ?></p>
 
 <table>
 <tr><th>Title</th><th>Author</th><th>Format</th><th>Genre</th><th>Year</th><th>ISBN</th>
@@ -148,6 +183,16 @@ show_messages($error, $message);
         <form class="inline" method="post">
             <input type="hidden" name="book_id" value="<?php echo $book["book_id"]; ?>">
             <button type="submit" name="action" value="reserve">Reserve</button>
+        </form>
+    <?php elseif ($is_patron && in_array($book["book_id"], $requested)): ?>
+        <form class="inline" method="post">
+            <input type="hidden" name="book_id" value="<?php echo $book["book_id"]; ?>">
+            <button type="submit" name="action" value="cancel_request">Cancel request</button>
+        </form>
+    <?php elseif ($is_patron && $book["reserved_by"] === null && $book["copies_available"] > 0): ?>
+        <form class="inline" method="post">
+            <input type="hidden" name="book_id" value="<?php echo $book["book_id"]; ?>">
+            <button type="submit" name="action" value="request">Request check out</button>
         </form>
     <?php endif; ?>
     </td>

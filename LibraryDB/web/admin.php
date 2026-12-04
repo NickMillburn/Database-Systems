@@ -4,7 +4,7 @@
  *
  * WHAT THIS FILE DOES
  * Only an admin can open this page (require_admin() sends everyone else to the
- * login page). It is the only place books are checked in and out. Three actions:
+ * login page). It is the only place books are checked in and out. Four actions:
  *
  *   check_out   INSERT a checkout row. Allowed only when a copy is on the shelf.
  *               If the book is reserved it can only go to the patron who
@@ -13,6 +13,11 @@
  *   check_in    UPDATE the checkout row: fill in return_date. If the book came
  *               back late, INSERT an overdue fine in the same transaction.
  *   remove      DELETE a reservation.
+ *   remove_request  DELETE a patron's check out request.
+ *
+ * The "Check out requests" table lists what patrons asked for on the Search
+ * page. Its "Check out to ..." button runs the same check_out action, which
+ * also deletes the request.
  *
  * A transaction means both statements succeed or neither does.
  */
@@ -46,6 +51,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 );
                 // if this patron had it reserved, the reservation is now fulfilled
                 run("DELETE FROM reservation WHERE book_id = ? AND user_id = ?", "ii", [$book_id, $user_id]);
+                // and if they had asked for it, the request has been handled
+                run("DELETE FROM checkout_request WHERE book_id = ? AND user_id = ?", "ii", [$book_id, $user_id]);
                 db()->commit();
                 $message = "Checked out " . $book[0]["title"] . ". Due in " . LOAN_DAYS . " days.";
             }
@@ -79,6 +86,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         } elseif ($action == "remove") {
             $removed = run("DELETE FROM reservation WHERE book_id = ?", "i", [(int) ($_POST["book_id"] ?? 0)]);
             $message = $removed ? "Reservation removed." : "";
+        } elseif ($action == "remove_request") {
+            $removed = run("DELETE FROM checkout_request WHERE request_id = ?", "i", [(int) ($_POST["request_id"] ?? 0)]);
+            $message = $removed ? "Request removed." : "";
         }
     } catch (mysqli_sql_exception $e) {
         db()->rollback();
@@ -99,6 +109,15 @@ $reservations = rows(
      JOIN book_status s ON s.book_id = r.book_id
      JOIN user u ON u.user_id = r.user_id
      ORDER BY r.reserved_date"
+);
+// every check out request a patron has made, with whether a copy is still on the shelf
+$requests = rows(
+    "SELECT q.request_id, q.requested_date, s.book_id, s.title, s.format, s.copies_available, s.reserved_by,
+            u.user_id, u.name, u.username
+     FROM checkout_request q
+     JOIN book_status s ON s.book_id = q.book_id
+     JOIN user u ON u.user_id = q.user_id
+     ORDER BY q.requested_date, q.request_id"
 );
 // everything that is out right now: checkout joined to book and user
 $checked_out = rows(
@@ -133,6 +152,36 @@ show_messages($error, $message);
     </label>
     <button type="submit" name="action" value="check_out">Check out</button>
 </form>
+
+<h2>Check out requests</h2>
+<p class="hint">Patrons ask for an item from the Search page. Check it out to them, or remove the request.</p>
+<?php if (!$requests): ?><p class="hint">No requests.</p><?php else: ?>
+<table>
+<tr><th>Title</th><th>Format</th><th>Patron</th><th>Requested on</th><th></th></tr>
+<?php foreach ($requests as $row): ?>
+<tr>
+    <td><?php echo h($row["title"]); ?></td>
+    <td><?php echo h($row["format"]); ?></td>
+    <td><?php echo h($row["name"] . " (" . $row["username"] . ")"); ?></td>
+    <td><?php echo h($row["requested_date"]); ?></td>
+    <td>
+        <form class="inline" method="post">
+            <input type="hidden" name="request_id" value="<?php echo $row["request_id"]; ?>">
+            <input type="hidden" name="book_id" value="<?php echo $row["book_id"]; ?>">
+            <input type="hidden" name="user_id" value="<?php echo $row["user_id"]; ?>">
+            <?php // the button only shows while the book can still go to this patron ?>
+            <?php if ($row["copies_available"] > 0 && ($row["reserved_by"] === null || $row["reserved_by"] == $row["user_id"])): ?>
+                <button type="submit" name="action" value="check_out">Check out to <?php echo h($row["username"]); ?></button>
+            <?php else: ?>
+                <span class="hint">No copy on the shelf</span>
+            <?php endif; ?>
+            <button type="submit" name="action" value="remove_request">Remove request</button>
+        </form>
+    </td>
+</tr>
+<?php endforeach; ?>
+</table>
+<?php endif; ?>
 
 <h2>Reservations</h2>
 <p class="hint">A reserved item can only be checked out to the patron who reserved it, once a copy is back.</p>

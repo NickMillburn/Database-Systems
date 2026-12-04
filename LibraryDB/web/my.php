@@ -6,8 +6,9 @@
  * Shows the signed-in user:
  *   1. what they have checked out now, with due dates
  *   2. what they have reserved, with a button to remove each reservation
- *   3. their fines
- *   4. a form to update their contact info (name, email, phone)
+ *   3. the check out requests they have made, with a button to cancel each
+ *   4. their fines
+ *   5. a form to update their contact info (name, email, phone)
  * Every query filters on the user_id from the session, so a user only ever sees
  * and changes their own rows.
  */
@@ -28,6 +29,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             [(int) ($_POST["book_id"] ?? 0), $user_id]
         );
         $message = $removed ? "Reservation removed." : "";
+    } elseif ($action == "cancel_request") {
+        $removed = run(
+            "DELETE FROM checkout_request WHERE request_id = ? AND user_id = ?",
+            "ii",
+            [(int) ($_POST["request_id"] ?? 0), $user_id]
+        );
+        $message = $removed ? "Request cancelled." : "";
     } elseif ($action == "contact") {
         $name = trim($_POST["name"] ?? "");
         $email = trim($_POST["email"] ?? "");
@@ -61,6 +69,15 @@ $reserved = rows(
      FROM reservation r JOIN book_status s ON s.book_id = r.book_id
      WHERE r.user_id = ?
      ORDER BY r.reserved_date",
+    "i",
+    [$user_id]
+);
+// check out requests this user has made that the admin has not handled yet
+$requests = rows(
+    "SELECT q.request_id, b.title, b.format, q.requested_date
+     FROM checkout_request q JOIN book b ON b.book_id = q.book_id
+     WHERE q.user_id = ?
+     ORDER BY q.requested_date",
     "i",
     [$user_id]
 );
@@ -100,6 +117,26 @@ show_messages($error, $message);
         <form class="inline" method="post">
             <input type="hidden" name="book_id" value="<?php echo $row["book_id"]; ?>">
             <button type="submit" name="action" value="cancel">Remove reservation</button>
+        </form>
+    </td>
+</tr>
+<?php endforeach; ?>
+</table>
+<?php endif; ?>
+
+<h2>Check out requests</h2>
+<?php if (!$requests): ?><p class="hint">No requests. Use Request check out on the Search page.</p><?php else: ?>
+<table>
+<tr><th>Title</th><th>Format</th><th>Requested on</th><th></th></tr>
+<?php foreach ($requests as $row): ?>
+<tr>
+    <td><?php echo h($row["title"]); ?></td>
+    <td><?php echo h($row["format"]); ?></td>
+    <td><?php echo h($row["requested_date"]); ?></td>
+    <td>
+        <form class="inline" method="post">
+            <input type="hidden" name="request_id" value="<?php echo $row["request_id"]; ?>">
+            <button type="submit" name="action" value="cancel_request">Cancel request</button>
         </form>
     </td>
 </tr>
