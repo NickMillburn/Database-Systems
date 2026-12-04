@@ -176,9 +176,3 @@ Designer tab shows the foreign keys. `book_status` is listed under Views.
 - Paying a fine from the web pages (`paid_date` can be set in phpMyAdmin).
 - Adding or editing books from the web pages.
 - A waiting list. One reservation per item, as the assignment asks.
-
-## What was and was not tested
-
-- Tested: the Jetson install, and the search, reserve, check-out and check-in pages.
-- Not tested: the check out request feature, and the Windows, Mac and other-Linux
-  setup steps above. Those were written from how XAMPP, Homebrew and apt normally work.
