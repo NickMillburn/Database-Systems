@@ -147,6 +147,13 @@ else
     echo "Capture point tables already exist."
 fi
 
+# A database that loaded stretch.sql before it had idx_conn_match gets the index here.
+HAS_MATCH_INDEX=$("${ROOT_SQL[@]}" -N -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='$DB_NAME' AND table_name='connection' AND index_name='idx_conn_match'")
+if [[ "$HAS_MATCH_INDEX" == "0" ]]; then
+    echo "Adding the idx_conn_match index to connection"
+    "${ROOT_SQL[@]}" "$DB_NAME" -e "ALTER TABLE connection ADD INDEX idx_conn_match (mac_address, remote_ip, remote_port, local_port, started_at)"
+fi
+
 if [[ $DEV -eq 1 ]]; then
     step "Done (dev setup)"
     echo "Start the pages and the capture agents with:  bash deploy/run_dev.sh"

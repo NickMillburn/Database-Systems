@@ -6,6 +6,7 @@
 --   1. the capture_point table (the machines that report connections)
 --   2. four new columns on connection, so a row can say who reported it and
 --      hold a second machine's byte counts
+--      and an index for matching the two machines' rows for one connection
 --   3. the capture_point_health view the Capture points page reads from
 -- Run it once after schema.sql:  mysql < sql/stretch.sql
 -- deploy/install.sh runs it whenever connection does not have the new columns
@@ -46,7 +47,13 @@ ALTER TABLE connection
     ADD COLUMN confirmed_bytes_sent     BIGINT NULL,
     ADD COLUMN confirmed_bytes_received BIGINT NULL,
     ADD CONSTRAINT fk_conn_reported_by  FOREIGN KEY (reported_by)  REFERENCES capture_point(capture_point_id),
-    ADD CONSTRAINT fk_conn_confirmed_by FOREIGN KEY (confirmed_by) REFERENCES capture_point(capture_point_id);
+    ADD CONSTRAINT fk_conn_confirmed_by FOREIGN KEY (confirmed_by) REFERENCES capture_point(capture_point_id),
+    ADD INDEX idx_conn_match (mac_address, remote_ip, remote_port, local_port, started_at);
+-- idx_conn_match is for the self-joins on the Comparison page. They look up
+-- "the other capture point's row for this connection" once per unmerged row.
+-- Without it the best index was remote_ip alone, about 200 candidate rows per
+-- lookup, and the page took several seconds. deploy/install.sh adds the same
+-- index to a database that ran this file before the index was in it.
 
 -- ---- Section 3: health view ----
 -- One row per capture point: when it last reported and how many connections it
