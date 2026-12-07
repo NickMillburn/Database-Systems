@@ -8,13 +8,14 @@
 #   2. start the database server
 #   3. create the netobs database and the jetson login
 #   4. load sql/schema.sql and sql/seed.sql (creates and fills the reference tables)
-#   5. run the simulator once to fill the connection table
+#   5. load sql/stretch.sql (capture points, for the stretch goals) if it is not in yet
 #   6. copy web/ to /var/www/html/netobs so Apache serves it
 #   7. install phpMyAdmin
-#   8. install and start the simulator as a service
+#   8. install and start the two simulated capture agents as services. They fill
+#      the connection table: 30 days of history first, then live rows.
 #
 #
-#   sudo bash deploy/install.sh            full LAMP setup + simulator service
+#   sudo bash deploy/install.sh            full LAMP setup + capture agent services
 #   sudo bash deploy/install.sh --dev      database only (use deploy/run_dev.sh for the pages)
 #   sudo bash deploy/install.sh --reset    also wipe and reload the tables
 #
@@ -32,7 +33,11 @@ DB_USER=jetson
 DB_PASS=orin
 WEB_DIR=/var/www/html/netobs
 SIM_DIR=/opt/netobs
-UNIT=netobs-sim.service
+UNIT=netobs-agent@.service
+# one simulated agent per capture point. The names match the rows in sql/stretch.sql.
+CAPTURE_POINTS=(pve pihome-node-01)
+# the service this project used before the capture agents replaced it
+OLD_UNIT=netobs-sim.service
 
 # read the command-line options
 DEV=0
@@ -100,9 +105,12 @@ if ! "${ROOT_SQL[@]}" -e "SELECT 1" >/dev/null 2>&1; then
     exit 1
 fi
 
-# Stop the simulator before touching tables so it is not writing during the load.
-if [[ $DEV -eq 0 ]] && systemctl is-active --quiet "$UNIT" 2>/dev/null; then
-    systemctl stop "$UNIT"
+# Stop anything that writes connections before touching tables.
+if [[ $DEV -eq 0 ]]; then
+    systemctl stop "$OLD_UNIT" 2>/dev/null || true
+    for cp in "${CAPTURE_POINTS[@]}"; do
+        systemctl stop "netobs-agent@$cp.service" 2>/dev/null || true
+    done
 fi
 
 step "Database $DB_NAME and user $DB_USER"
@@ -114,7 +122,7 @@ FLUSH PRIVILEGES;
 SQL
 if ! mysql -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" -e "SELECT 1" >/dev/null 2>&1; then
     echo "The $DB_USER account exists but its password is not '$DB_PASS'."
-    echo "Either change it back or put the real password in web/config.php and $UNIT."
+    echo "Either change it back or put the real password in web/config.php."
     exit 1
 fi
 
@@ -128,12 +136,20 @@ else
     echo "Tables already exist, leaving them alone (use --reset to reload)."
 fi
 
-step "Simulated connection history"
-python3 "$PROJECT_DIR/simulator/netsim.py" seed
+# The stretch goal tables are an add-on to the base schema. A fresh or reset
+# connection table does not have the reported_by column yet, and neither does a
+# database installed before the stretch goals. Both get stretch.sql.
+HAS_CAPTURE=$("${ROOT_SQL[@]}" -N -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='$DB_NAME' AND table_name='connection' AND column_name='reported_by'")
+if [[ "$HAS_CAPTURE" == "0" ]]; then
+    echo "Loading sql/stretch.sql"
+    "${ROOT_SQL[@]}" < "$PROJECT_DIR/sql/stretch.sql"
+else
+    echo "Capture point tables already exist."
+fi
 
 if [[ $DEV -eq 1 ]]; then
     step "Done (dev setup)"
-    echo "Start the pages and the simulator with:  bash deploy/run_dev.sh"
+    echo "Start the pages and the capture agents with:  bash deploy/run_dev.sh"
     echo "Then open http://localhost:8080/"
     exit 0
 fi
@@ -165,19 +181,27 @@ if [[ -f /etc/phpmyadmin/apache.conf && ! -e /etc/apache2/conf-enabled/phpmyadmi
 fi
 systemctl reload apache2
 
-# ---------------------------------------------------------------- simulator service
-step "Simulator service ($UNIT)"
-# copy the simulator and its unit file into place, then tell systemd to load it,
-# start it on every boot (enable) and start it now (restart)
-install -D -m 644 "$PROJECT_DIR/simulator/netsim.py" "$SIM_DIR/netsim.py"
+# ---------------------------------------------------------------- capture agents
+step "Capture agent services"
+# The old simulator wrote connections straight into the table. The agents do
+# that job now, and running both would double the traffic.
+systemctl disable --now "$OLD_UNIT" 2>/dev/null || true
+rm -f "/etc/systemd/system/$OLD_UNIT"
+# copy the agent, the traffic model it uses, and the unit file into place, then
+# tell systemd to load it, start each agent on every boot (enable) and now (restart)
+install -D -m 644 "$PROJECT_DIR/agent/capture_agent.py" "$SIM_DIR/capture_agent.py"
+install -m 644 "$PROJECT_DIR/simulator/netsim.py" "$SIM_DIR/netsim.py"
 install -m 644 "$PROJECT_DIR/deploy/$UNIT" "/etc/systemd/system/$UNIT"
 systemctl daemon-reload
-systemctl enable "$UNIT"
-systemctl restart "$UNIT"
+for cp in "${CAPTURE_POINTS[@]}"; do
+    systemctl enable "netobs-agent@$cp.service"
+    systemctl restart "netobs-agent@$cp.service"
+done
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 step "Done"
 echo "Pages:       http://${IP:-localhost}/netobs/"
 echo "phpMyAdmin:  http://${IP:-localhost}/phpmyadmin/   (log in as $DB_USER / $DB_PASS)"
-echo "Simulator:   systemctl status $UNIT"
-echo "Live log:    journalctl -u $UNIT -f"
+echo "Agents:      systemctl status 'netobs-agent@*'"
+echo "Live log:    journalctl -u 'netobs-agent@*' -f"
+echo "On a new database the agents take about a minute to fill in 30 days of connections."

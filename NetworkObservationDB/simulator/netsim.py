@@ -36,7 +36,12 @@ import time
 import zlib
 from datetime import datetime, timedelta, timezone
 
-import pymysql
+# agent/capture_agent.py imports this file for its traffic model and never opens
+# a database connection, so it has to load on a machine without PyMySQL.
+try:
+    import pymysql
+except ImportError:
+    pymysql = None
 
 # ==========================================================================
 # Section 1: settings
@@ -198,6 +203,7 @@ OUTBOUND = [
     ("optiplex", "ethernet", 0.4, FLAT, "dns", {"Cloudflare": 1}),
     ("printer", "ethernet", 0.05, FLAT, "web", {"Amazon AWS": 1}),
     ("smart-plug", "wifi", 0.6, FLAT, "web", {"Amazon AWS": 1}),
+    ("unknown-device", "wifi", 0.05, FLAT, "web", {"China Telecom": 1, "Google": 1}),
 ]
 
 # Internal: one of my devices talks to a service on another of my devices.

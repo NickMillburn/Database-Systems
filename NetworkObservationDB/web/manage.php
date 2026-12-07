@@ -4,10 +4,10 @@
  *
  * WHAT THIS FILE DOES
  * Maintains the device, interface, service and organization tables, and can
- * modify existing connection rows. The page has five small forms and then lists
+ * modify existing connection rows. The page has six small forms and then lists
  * what is currently in those tables.
  *
- * HOW FIVE FORMS SHARE ONE FILE
+ * HOW SIX FORMS SHARE ONE FILE
  * Every form posts back to this page and carries a hidden field named "action".
  * The PHP at the top reads $_POST["action"] and runs the matching branch:
  *   add_device     INSERT a device and its first interface (transaction, 2 tables)
@@ -16,6 +16,7 @@
  *                  port so they link to it (transaction, 3 tables)
  *   add_org        INSERT an organization
  *   label_ip       UPDATE every connection to one remote IP to point at an organization
+ *   add_capture    INSERT a capture point, so an agent on that machine may report
  *
  * WHICH PARTS ARE NON-TRIVIAL
  * add_service is the one to show. It changes two tables and reads a third in a
@@ -48,6 +49,7 @@ function clean_mac($text)
 // ---- Section 3: handle whichever form was submitted ----
 // The whole block is inside try so that any database error (duplicate key,
 // broken foreign key) lands in the catch at the bottom and is shown as a message.
+$mark = sql_mark();
 try {
     if ($action == "add_device") {
         // ---- form 1: register a device and its first interface ----
@@ -164,11 +166,23 @@ try {
             );
             $message = "Pointed $changed connections to $ip at that organization.";
         }
+    } elseif ($action == "add_capture") {
+        // ---- form 6: register a capture point ----
+        // ingest.php only accepts reports from hostnames listed in capture_point.
+        $hostname = trim($_POST["hostname"] ?? "");
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9.-]{0,59}$/', $hostname)) {
+            $error = "A hostname is letters, digits, dots and dashes.";
+        } else {
+            run("INSERT INTO capture_point (hostname) VALUES (?)", "s", [$hostname]);
+            $message = "Registered capture point $hostname. Its agent can report now.";
+        }
     }
 } catch (mysqli_sql_exception $e) {
     // duplicate MAC, duplicate name, unknown device id and so on end up here
     $error = "Database refused the change: " . $e->getMessage();
 }
+// the SQL the submitted form ran. Empty on a normal page visit.
+$ran = sql_since($mark);
 
 // ---- Section 4: read the current contents for the page ----
 // This runs after the form handling, so anything just added already shows up.
@@ -184,6 +198,7 @@ foreach (rows("SELECT org_id, org_name FROM organization ORDER BY org_name") as 
 $if_types = ["ethernet" => "ethernet", "wifi" => "wifi", "tailscale" => "tailscale"];
 $protocols = ["tcp" => "tcp", "udp" => "udp"];
 
+$mark = sql_mark();
 // device LEFT JOIN interface, so a device with no interfaces still appears.
 // GROUP_CONCAT squeezes all of a device's interfaces into one text column.
 $device_list = rows(
@@ -195,12 +210,24 @@ $device_list = rows(
      GROUP BY d.device_id, d.name, d.device_type, d.owner, d.registered_on
      ORDER BY d.name"
 );
+$device_sql = sql_since($mark);
+$mark = sql_mark();
 $service_list = rows(
     "SELECT d.name AS device, s.port, s.protocol, s.service_name AS service
      FROM service s JOIN device d ON d.device_id = s.device_id
      ORDER BY d.name, s.port"
 );
+$service_sql = sql_since($mark);
+$mark = sql_mark();
 $org_list = rows("SELECT org_id AS id, org_name AS organization, country, asn FROM organization ORDER BY org_name");
+$org_sql = sql_since($mark);
+$mark = sql_mark();
+$capture_list = rows(
+    "SELECT capture_point_id AS id, hostname, " . local_time("last_report_at") . " AS last_report_local
+     FROM capture_point ORDER BY hostname"
+);
+
+$capture_sql = sql_since($mark);
 
 // ---- Section 5: output ----
 // The third argument is the note shown under the title.
@@ -221,7 +248,9 @@ page_header(
     <p class="ok"><?php echo h($message); ?></p>
 <?php endif; ?>
 
-<?php /* The five forms. Each has a hidden "action" field that tells section 3 which
+<?php show_sql($ran, "Show the SQL that change ran"); ?>
+
+<?php /* The six forms. Each has a hidden "action" field that tells section 3 which
    branch to run. method="post" because they change data. */ ?>
 <h2>Register a device and its first interface</h2>
 <form class="inline panel" method="post" action="manage.php">
@@ -272,18 +301,33 @@ page_header(
     <button type="submit">Label address</button>
 </form>
 
+<h2>Register a capture point</h2>
+<p class="hint">A machine that runs agent/capture_agent.py. The hostname has to match the one the agent reports as.</p>
+<form class="inline panel" method="post" action="manage.php">
+    <input type="hidden" name="action" value="add_capture">
+    <label>Hostname <input type="text" name="hostname" maxlength="60" required></label>
+    <button type="submit">Register capture point</button>
+</form>
+
 <?php /* The current contents of the reference tables. "view" opens that device's or organization's connections. */ ?>
 <h2>Devices</h2>
 <?php show_table($device_list, function ($row) {
     return "connections.php?days=30&device_id=" . $row["id"];
 }); ?>
+<?php show_sql($device_sql); ?>
 
 <h2>Services</h2>
 <?php show_table($service_list); ?>
+<?php show_sql($service_sql); ?>
+
+<h2>Capture points</h2>
+<?php show_table($capture_list); ?>
+<?php show_sql($capture_sql); ?>
 
 <h2>Organizations</h2>
 <?php show_table($org_list, function ($row) {
     return "connections.php?days=30&org_id=" . $row["id"];
 }); ?>
+<?php show_sql($org_sql); ?>
 <?php
 page_footer();

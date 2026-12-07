@@ -6,54 +6,67 @@
    The class names used here (panel, cards, ok, error, hint ...) are the
    class="..." attributes in the PHP files' HTML. */
 
-/* Page basics: fonts, background, the dark top bar and its links */
+/* Colors: University of Iowa black (#000000) and gold (#FFCD00).
+   Gold is only used as a background or a line, with black text on it. Gold
+   text on white is too faint to read, so anything that has to be read stays
+   black on white. Every corner is square: nothing here sets border-radius. */
+
+/* Page basics: fonts, background, the black top bar and its links */
 * { box-sizing: border-box; }
-body { font-family: system-ui, sans-serif; font-size: 15px; margin: 0; color: #1c2430; background: #f4f6f8; }
-header { background: #1c2430; color: #fff; padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; }
-nav a { color: #b9c4d0; text-decoration: none; margin-right: 16px; }
-nav a:hover, nav a.here { color: #fff; }
-nav a.here { border-bottom: 2px solid #4da3ff; padding-bottom: 2px; }
+body { font-family: system-ui, sans-serif; font-size: 15px; margin: 0; color: #000; background: #f2f2f2; }
+header { background: #000; color: #ffcd00; border-bottom: 4px solid #ffcd00; padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; }
+nav a { color: #d6d6d6; text-decoration: none; margin-right: 16px; }
+nav a:hover, nav a.here { color: #ffcd00; }
+nav a.here { border-bottom: 2px solid #ffcd00; padding-bottom: 2px; }
 main { max-width: 1250px; margin: 0 auto; padding: 8px 24px 48px; }
 h1 { font-size: 22px; margin: 18px 0 14px; }
 h2 { font-size: 16px; margin: 26px 0 8px; }
-a { color: #0b63c5; }
+a { color: #000; text-decoration-color: #ffcd00; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+main a:hover { background: #ffcd00; }
 
 /* Result tables (printed by show_table in db.php) */
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; background: #fff; width: 100%; }
-th, td { padding: 6px 10px; border-bottom: 1px solid #e3e7ec; text-align: left; white-space: nowrap; }
-th { background: #e9edf2; font-size: 13px; text-transform: capitalize; }
+th, td { padding: 6px 10px; border-bottom: 1px solid #dcdcdc; text-align: left; white-space: nowrap; }
+th { background: #000; color: #ffcd00; font-size: 13px; text-transform: capitalize; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
-td.null { color: #9aa5b1; font-style: italic; }
-tr:hover td { background: #f7fafd; }
+td.null { color: #8a8a8a; font-style: italic; }
+tr:hover td { background: #fff6cc; }
 
 /* Dashboard: the row of count boxes */
 .cards { display: flex; flex-wrap: wrap; gap: 12px; }
-.card { background: #fff; border: 1px solid #e3e7ec; border-radius: 6px; padding: 10px 16px; min-width: 130px; }
+.card { background: #fff; border: 1px solid #000; border-top: 4px solid #ffcd00; padding: 10px 16px; min-width: 130px; }
 .card b { display: block; font-size: 22px; }
-.card span { color: #5b6876; font-size: 13px; }
+.card span { color: #4a4a4a; font-size: 13px; }
 
 /* Forms: the white boxes, the grid and inline layouts, inputs and buttons */
-form.panel, .panel { background: #fff; border: 1px solid #e3e7ec; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
+form.panel, .panel { background: #fff; border: 1px solid #000; padding: 14px 16px; margin-bottom: 14px; }
 form.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 16px; align-items: end; }
 form.inline { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
-label { display: block; font-size: 13px; color: #414d5a; }
-input, select { display: block; width: 100%; padding: 6px 8px; margin-top: 3px; font: inherit; border: 1px solid #c3ccd6; border-radius: 4px; background: #fff; }
+label { display: block; font-size: 13px; color: #333; }
+input, select { display: block; width: 100%; padding: 6px 8px; margin-top: 3px; font: inherit; border: 1px solid #000; background: #fff; }
+input:focus, select:focus { outline: 2px solid #ffcd00; outline-offset: 0; }
 form.inline input, form.inline select { width: auto; min-width: 110px; }
-button { padding: 7px 16px; font: inherit; color: #fff; background: #0b63c5; border: 0; border-radius: 4px; cursor: pointer; }
-button:hover { background: #094f9e; }
+button { padding: 7px 16px; font: inherit; font-weight: 600; color: #000; background: #ffcd00; border: 1px solid #000; cursor: pointer; }
+button:hover { background: #000; color: #ffcd00; }
 
-/* Messages: green success box, red error box, blue requirements note, grey hint text */
-.ok, .error { padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+/* Messages: green success box, red error box, gold requirements note, grey hint text */
+.ok, .error { padding: 10px 14px; margin: 12px 0; }
 .ok { background: #e3f6e8; border: 1px solid #9fd8ae; }
 .error { background: #fde8e8; border: 1px solid #f0a8a8; }
-.about { background: #eaf2fc; border-left: 4px solid #0b63c5; border-radius: 4px; padding: 10px 14px; margin: 0 0 18px; }
-.empty, .hint { color: #5b6876; }
+.about { background: #fff6cc; border-left: 4px solid #ffcd00; padding: 10px 14px; margin: 0 0 18px; }
+.empty, .hint { color: #4a4a4a; }
 .hint { font-size: 13px; margin: 4px 0 10px; }
 
 /* Reports page: the question list and the Show SQL box */
-ol.questions { background: #fff; border: 1px solid #e3e7ec; border-radius: 6px; padding: 12px 16px 12px 36px; margin: 0; }
+ol.questions { background: #fff; border: 1px solid #000; padding: 12px 16px 12px 36px; margin: 0; }
 ol.questions li { margin: 5px 0; }
-ol.questions li.here a { font-weight: 600; color: #1c2430; text-decoration: none; }
+ol.questions li.here a { font-weight: 600; background: #ffcd00; text-decoration: none; }
 details { margin: 10px 0; }
-pre { background: #1c2430; color: #e6edf3; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+pre { background: #000; color: #f2f2f2; border-left: 4px solid #ffcd00; padding: 12px 14px; overflow-x: auto; font-size: 13px; }
+
+/* Capture pages: the tab links above a result, and the stale / ok status words */
+.tabs a { display: inline-block; padding: 6px 12px; margin: 0 6px 8px 0; background: #fff; border: 1px solid #000; text-decoration: none; }
+.tabs a.here, .tabs a.here:hover { background: #000; color: #ffcd00; }
+.card.bad { border-top-color: #c62828; background: #fde8e8; }
+.card.good { border-top-color: #2e7d32; background: #e3f6e8; }

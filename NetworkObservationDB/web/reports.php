@@ -309,11 +309,7 @@ page_header(
 <?php /* The result table. $link (if set) adds the "view" column. */ ?>
 <?php show_table($result, $link); ?>
 
-<?php /* Collapsed section showing the exact SQL and the values that were bound to the ?s. */ ?>
-<details>
-    <summary>Show the SQL this ran</summary>
-    <pre><?php echo h($sql); ?></pre>
-    <p class="hint">Values bound to the ? placeholders, in order: <?php echo h(implode(", ", $params)); ?></p>
-</details>
+<?php /* Collapsed section showing the exact SQL. */ ?>
+<?php show_sql($sql); ?>
 <?php
 page_footer();

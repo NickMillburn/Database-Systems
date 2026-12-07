@@ -98,6 +98,7 @@ LEFT JOIN service s ON s.device_id = c.svc_device_id
                    AND s.protocol = c.svc_protocol";
 
 // query 1: how many rows match the filters, and their byte totals
+$mark = sql_mark();
 $totals = rows(
     "SELECT COUNT(*) AS n, COALESCE(SUM(c.bytes_sent), 0) AS sent, COALESCE(SUM(c.bytes_received), 0) AS received
      $joins WHERE $where_sql",
@@ -119,6 +120,7 @@ WHERE $where_sql
 ORDER BY c.started_at DESC
 LIMIT 200";
 $result = rows($sql, $types, $params);
+$ran = sql_since($mark);
 
 // ---- Section 5: output ----
 // The third argument is the note shown under the title.
@@ -166,4 +168,5 @@ page_header(
 </p>
 <?php
 show_table($result);
+show_sql($ran);
 page_footer();

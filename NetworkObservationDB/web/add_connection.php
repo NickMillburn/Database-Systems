@@ -17,6 +17,8 @@
  *   step 4  organization         who owns the remote IP (the BELONGS TO relationship),
  *                                taken from earlier connections to the same address
  *   step 5  INSERT into connection with those links filled in
+ * Steps 3 to 5 live in connection_lib.php, because the capture agents (ingest.php)
+ * store their connections through exactly the same functions.
  * This is the same shape as the bicycle reservation example in the assignment:
  * check the other tables, then insert a row that links to existing rows.
  *
@@ -27,16 +29,9 @@
  * printed again with a success or error message above it.
  */
 
-require_once __DIR__ . "/db.php";
+require_once __DIR__ . "/connection_lib.php";
 
-// ---- Section 1: fixed rules and dropdown contents ----
-// which access paths make sense for each direction
-$allowed_paths = [
-    "outbound" => ["internet"],
-    "inbound"  => ["tailscale", "cloudflare_tunnel", "port_forward"],
-    "internal" => ["lan", "tailscale"],
-];
-
+// ---- Section 1: dropdown contents ----
 // dropdown of my interfaces: MAC address => "device / type (MAC)". Joins interface to device.
 $interfaces = [];
 foreach (rows(
@@ -55,6 +50,7 @@ foreach (rows("SELECT org_id, org_name FROM organization ORDER BY org_name") as 
 // ---- Section 2: variables for this request ----
 $error = "";
 $saved = [];   // lines describing what was saved and what it got linked to
+$ran = [];     // the SQL a submitted form ran: the lookups, then the INSERT
 $f = [         // form values, kept so the form refills after a submit
     "mac" => "", "direction" => "inbound", "access_path" => "cloudflare_tunnel", "protocol" => "tcp",
     "local_ip" => "", "local_port" => "", "remote_ip" => "", "remote_port" => "",
@@ -64,148 +60,56 @@ $f = [         // form values, kept so the form refills after a submit
 // ---- Section 3: handle a submitted form ----
 // Only runs when Save was pressed. A plain page visit skips all of this.
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $mark = sql_mark();
     // copy what the user typed over the defaults. trim() removes stray spaces.
     foreach ($f as $key => $default) {
         $f[$key] = trim($_POST[$key] ?? $default);
     }
     // numbers are forced to integers. max(0, ...) stops negative byte counts.
-    $local_port  = (int) $f["local_port"];
-    $remote_port = (int) $f["remote_port"];
-    $sent        = max(0, (int) $f["bytes_sent"]);
-    $received    = max(0, (int) $f["bytes_received"]);
-    $seconds     = max(0, (int) $f["seconds"]);
-    $local_ip    = $f["local_ip"];
+    $seconds = max(0, (int) $f["seconds"]);
+    // the connection ended now and started $seconds ago, both in UTC
+    $c = [
+        "mac" => $f["mac"], "direction" => $f["direction"], "access_path" => $f["access_path"],
+        "protocol" => $f["protocol"], "local_ip" => $f["local_ip"], "local_port" => (int) $f["local_port"],
+        "remote_ip" => $f["remote_ip"], "remote_port" => (int) $f["remote_port"], "org_id" => $f["org_id"],
+        "bytes_sent" => max(0, (int) $f["bytes_sent"]), "bytes_received" => max(0, (int) $f["bytes_received"]),
+        "started_at" => gmdate("Y-m-d H:i:s", time() - $seconds), "ended_at" => gmdate("Y-m-d H:i:s"),
+    ];
 
     // step 1: the interface must exist; it tells us the device
-    $device = rows(
-        "SELECT d.device_id, d.name
-         FROM interface i JOIN device d ON d.device_id = i.device_id
-         WHERE i.mac_address = ?",
-        "s",
-        [$f["mac"]]
-    );
+    $device = interface_device($c["mac"]);
 
     // step 2: no local IP typed in -> use the last one this interface was seen with
-    if ($device && $local_ip === "") {
+    if ($device && $c["local_ip"] === "") {
         $last = rows(
             "SELECT local_ip FROM connection WHERE mac_address = ? ORDER BY started_at DESC LIMIT 1",
             "s",
-            [$f["mac"]]
+            [$c["mac"]]
         );
-        $local_ip = $last ? $last[0]["local_ip"] : "";
+        $c["local_ip"] = $last ? $last[0]["local_ip"] : "";
     }
 
-    // validation: checked in order, and the first one that fails sets $error.
-    // Only when every check passes does the final else run and save anything.
+    // validation: the first check that fails sets $error. Only when every check
+    // passes does the final else run and save anything.
     if (!$device) {
         $error = "Pick an interface.";
-    } elseif (!isset($allowed_paths[$f["direction"]])) {
-        $error = "Pick a direction.";
-    } elseif (!in_array($f["access_path"], $allowed_paths[$f["direction"]])) {
-        $error = "A connection that is " . $f["direction"] . " can only use: "
-               . implode(", ", $allowed_paths[$f["direction"]]) . ".";
-    } elseif ($f["protocol"] != "tcp" && $f["protocol"] != "udp") {
-        $error = "Protocol must be tcp or udp.";
-    } elseif ($local_ip === "") {
+    } elseif (isset(ALLOWED_PATHS[$c["direction"]]) && $c["local_ip"] === "") {
         $error = "This interface has no earlier connections to copy a local IP from, so type one in.";
-    } elseif (!filter_var($local_ip, FILTER_VALIDATE_IP) || !filter_var($f["remote_ip"], FILTER_VALIDATE_IP)) {
-        $error = "Local and remote IP must be valid IP addresses.";
-    } elseif ($local_port < 1 || $local_port > 65535 || $remote_port < 1 || $remote_port > 65535) {
-        $error = "Ports must be between 1 and 65535.";
-    } else {
-        $device_id = $device[0]["device_id"];
-        $saved[] = "Interface " . $f["mac"] . " belongs to " . $device[0]["name"] . ".";
-
-        // step 3: find the service that was hit (the TARGETS relationship)
-        $svc_device_id = null;
-        $svc_port = null;
-        $svc_protocol = null;
-        if ($f["direction"] == "inbound") {
-            // someone reached this device, so the service is on this device at the local port
-            $look_device = $device_id;
-            $look_port = $local_port;
-        } elseif ($f["direction"] == "internal") {
-            // this device reached another one of mine: find which device last used the remote IP
-            $target = rows(
-                "SELECT i.device_id
-                 FROM connection c JOIN interface i ON i.mac_address = c.mac_address
-                 WHERE c.local_ip = ?
-                 ORDER BY c.started_at DESC LIMIT 1",
-                "s",
-                [$f["remote_ip"]]
-            );
-            $look_device = $target ? $target[0]["device_id"] : 0;
-            $look_port = $remote_port;
-        } else {
-            $look_device = 0;   // outbound connections do not hit one of my services
-            $look_port = 0;
-        }
-        if ($look_device) {
-            $service = rows(
-                "SELECT s.service_name, d.name
-                 FROM service s JOIN device d ON d.device_id = s.device_id
-                 WHERE s.device_id = ? AND s.port = ? AND s.protocol = ?",
-                "iis",
-                [$look_device, $look_port, $f["protocol"]]
-            );
-            if ($service) {
-                $svc_device_id = $look_device;
-                $svc_port = $look_port;
-                $svc_protocol = $f["protocol"];
-                $saved[] = "Matched the service " . $service[0]["service_name"] . " on " . $service[0]["name"] . ".";
-            }
-        }
-        if ($f["direction"] != "outbound" && $svc_device_id === null) {
-            $saved[] = "No registered service on that port, so the service link was left empty.";
-        }
-
-        // step 4: who owns the remote address (the BELONGS TO relationship)
-        $org_id = null;
-        if ($f["direction"] != "internal") {
-            if ($f["org_id"] !== "") {
-                $org_id = (int) $f["org_id"];
-            } else {
-                $known = rows(
-                    "SELECT c.org_id, o.org_name
-                     FROM connection c JOIN organization o ON o.org_id = c.org_id
-                     WHERE c.remote_ip = ?
-                     ORDER BY c.started_at DESC LIMIT 1",
-                    "s",
-                    [$f["remote_ip"]]
-                );
-                if ($known) {
-                    $org_id = $known[0]["org_id"];
-                    $saved[] = "Earlier connections say " . $f["remote_ip"] . " belongs to " . $known[0]["org_name"] . ".";
-                } else {
-                    $saved[] = "No organization known for " . $f["remote_ip"] . ", so that link was left empty.";
-                }
-            }
-        }
-
-        // step 5: insert. The connection ended now and started $seconds ago, both in UTC.
+    } elseif (($error = check_connection($c)) === "") {
+        $saved[] = "Interface " . $c["mac"] . " belongs to " . $device["name"] . ".";
+        // steps 3 and 4: find the service that was hit and who owns the remote address
+        $links = link_connection($c, (int) $device["device_id"]);
+        $saved = array_merge($saved, $links["notes"]);
+        // step 5: insert
         try {
-            run(
-                "INSERT INTO connection
-                    (mac_address, org_id, svc_device_id, svc_port, svc_protocol,
-                     local_ip, local_port, remote_ip, remote_port, protocol,
-                     started_at, ended_at, bytes_sent, bytes_received,
-                     direction, access_path, source)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                         UTC_TIMESTAMP() - INTERVAL ? SECOND, UTC_TIMESTAMP(), ?, ?, ?, ?, 'manual')",
-                // bind_param types, one letter per ? above in order: s = string, i = integer.
-                // A PHP null is sent as SQL NULL, which is how the optional links are left empty.
-                "siiissisisiiiss",
-                [$f["mac"], $org_id, $svc_device_id, $svc_port, $svc_protocol,
-                 $local_ip, $local_port, $f["remote_ip"], $remote_port, $f["protocol"],
-                 $seconds, $sent, $received, $f["direction"], $f["access_path"]]
-            );
-            // insert_id is the auto-increment id MySQL just assigned
-            array_unshift($saved, "Saved connection #" . db()->insert_id . ".");
+            $id = insert_connection($c, $links, "manual");
+            array_unshift($saved, "Saved connection #$id.");
         } catch (mysqli_sql_exception $e) {
             $saved = [];
             $error = "Insert failed: " . $e->getMessage();
         }
     }
+    $ran = sql_since($mark);
 }
 
 // ---- Section 4: output ----
@@ -237,6 +141,8 @@ page_header(
         <a href="connections.php?days=1&amp;remote_ip=<?php echo urlencode($f["remote_ip"]); ?>">See it in the connection log</a>
     </div>
 <?php endif; ?>
+
+<?php show_sql($ran, "Show the SQL this ran (the lookups in the other tables, then the INSERT)"); ?>
 
 <?php /* The form. method="post" because it changes data. Each input's name="..." is the
    key it arrives under in $_POST. value=... refills what the user typed, so a

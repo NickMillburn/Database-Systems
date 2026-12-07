@@ -1,0 +1,33 @@
+# systemd unit for one simulated capture agent. The part after the @ is the
+# capture point it reports as, so one file runs both:
+#   netobs-agent@pve.service   and   netobs-agent@pihome-node-01.service
+# deploy/install.sh copies this to /etc/systemd/system/ and copies
+# agent/capture_agent.py and simulator/netsim.py to /opt/netobs/.
+#
+#   systemctl status 'netobs-agent@*'             are they running
+#   journalctl -u 'netobs-agent@*' -f             watch what they send
+#   sudo systemctl stop netobs-agent@pve          one capture point goes quiet
+#   sudo systemctl start netobs-agent@pve         it comes back and fills the gap
+#
+# On the real machines the agent runs without --simulate (see the README).
+
+[Unit]
+Description=Network Observation Database capture agent (simulated %i)
+# the agent talks to the web pages, which need the database
+After=network.target apache2.service mariadb.service mysql.service
+
+[Service]
+Type=simple
+# -u = unbuffered output, so log lines reach journalctl right away
+ExecStart=/usr/bin/python3 -u /opt/netobs/capture_agent.py --simulate --hostname %i
+# Where the pages are, and the token from web/config.php.
+Environment=NETOBS_SERVER=http://localhost/netobs
+Environment=NETOBS_TOKEN=netobs-capture
+Restart=always
+RestartSec=10
+# Run as a throwaway unprivileged user instead of root.
+DynamicUser=yes
+
+[Install]
+# start on every boot
+WantedBy=multi-user.target

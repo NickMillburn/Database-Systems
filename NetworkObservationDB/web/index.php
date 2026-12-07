@@ -24,15 +24,19 @@ $live = isset($_GET["live"]);
 
 // ---- Section 2: query 1, row counts ----
 // One count per table. The table names are fixed here, not user input.
+$mark = sql_mark();
 $counts = [];
-foreach (["device", "interface", "service", "organization", "connection"] as $table) {
+foreach (["device", "interface", "service", "organization", "capture_point", "connection"] as $table) {
     // rows() returns a list of rows. [0] is the first row and ["n"] is its COUNT(*) column.
     $counts[$table] = rows("SELECT COUNT(*) AS n FROM $table")[0]["n"];
 }
 
+$count_sql = sql_since($mark);
+
 // ---- Section 3: query 2, last 24 hours ----
 // One table (connection). GROUP BY makes one output row per direction + access path pair.
 // UTC_TIMESTAMP() is used instead of NOW() because the stored times are UTC.
+$mark = sql_mark();
 $last_day = rows(
     "SELECT direction, access_path, COUNT(*) AS connections,
             SUM(bytes_sent) AS bytes_sent, SUM(bytes_received) AS bytes_received
@@ -42,10 +46,13 @@ $last_day = rows(
      ORDER BY connections DESC"
 );
 
+$last_day_sql = sql_since($mark);
+
 // ---- Section 4: query 3, the 15 newest connections ----
 // Joins all five tables: connection -> interface -> device gives the device name,
 // connection -> organization gives the org name, connection -> service gives the service name.
 // LEFT JOINs because a connection may have no organization and no matched service.
+$mark = sql_mark();
 $latest = rows(
     "SELECT c.connection_id AS id, " . local_time("c.ended_at") . " AS ended_local,
             d.name AS device, c.direction, c.access_path,
@@ -63,23 +70,26 @@ $latest = rows(
      LIMIT 15"
 );
 
+$latest_sql = sql_since($mark);
+
 // ---- Section 5: output ----
 // Everything below prints HTML. The second argument is the auto-reload time (0 = off).
 // The third argument is the note shown under the title.
 page_header(
     "Dashboard",
     $live ? 5 : 0,
-    "This page shows that my tables are pre-populated. The boxes are live row counts for all "
-    . "five tables. The newest connections list at the bottom joins all five tables together "
+    "This page shows that my tables are pre-populated. The boxes are live row counts for "
+    . "every table. The newest connections list at the bottom joins all five tables together "
     . "to show names instead of ids."
 );
 ?>
 <?php /* The row of count boxes. One box per entry in $counts. */ ?>
 <div class="cards">
 <?php foreach ($counts as $table => $n): ?>
-    <div class="card"><b><?php echo number_format($n); ?></b><span><?php echo $table; ?> rows</span></div>
+    <div class="card"><b><?php echo number_format($n); ?></b><span><?php echo str_replace("_", " ", $table); ?> rows</span></div>
 <?php endforeach; ?>
 </div>
+<?php show_sql($count_sql); ?>
 
 <?php /* The 24-hour summary table. The function passed to show_table builds each row's
    "view" link, which opens connections.php filtered to that direction and path. */ ?>
@@ -89,6 +99,7 @@ show_table($last_day, function ($row) {
     return "connections.php?days=1&direction=" . urlencode($row["direction"])
          . "&access_path=" . urlencode($row["access_path"]);
 });
+show_sql($last_day_sql);
 ?>
 
 <?php /* The newest-connections table, with the link that turns live reload on or off. */ ?>
@@ -97,9 +108,10 @@ show_table($last_day, function ($row) {
 <?php if ($live): ?>
     Reloading every 5 seconds. <a href="index.php">Stop</a>
 <?php else: ?>
-    <a href="index.php?live=1">Watch live</a> (reloads every 5 seconds; new rows show up while the simulator service is running)
+    <a href="index.php?live=1">Watch live</a> (reloads every 5 seconds; new rows show up while the capture agents are running)
 <?php endif; ?>
 </p>
 <?php
 show_table($latest);
+show_sql($latest_sql);
 page_footer();

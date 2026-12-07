@@ -24,3 +24,16 @@ define("DB_NAME", "netobs");
 // ---- Section 2: time zone ----
 // Times are stored in UTC. Pages show them shifted by this much (US Central standard time).
 define("LOCAL_OFFSET", "-06:00");
+
+// ---- Section 3: capture agents (stretch goals) ----
+// The agents send this in the X-Netobs-Token header. ingest.php refuses anything else.
+// The agents have the same default (see the top of agent/capture_agent.py).
+define("INGEST_TOKEN", "netobs-capture");
+// Two capture points saw the same connection if everything matches and their
+// start times are at most this many seconds apart. Then the rows are merged.
+define("MERGE_WINDOW", 2);
+// Further apart than MERGE_WINDOW but within this many seconds is treated as
+// "probably the same connection, but the clocks disagree" on the Comparison page.
+define("NEAR_WINDOW", 120);
+// A capture point that has not reported for this many minutes is shown as stale.
+define("STALE_MINUTES", 10);

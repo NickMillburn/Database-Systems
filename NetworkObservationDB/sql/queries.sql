@@ -3,7 +3,8 @@
 --
 -- WHAT THIS FILE DOES
 -- Nothing on its own. It is not used by the web pages or the install. It is a
--- reference copy of the eight report queries so they can be read in one place
+-- reference copy of the eight report queries and the stretch goal queries
+-- (numbers 9 to 13, at the end) so they can be read in one place
 -- and pasted into the SQL tab in phpMyAdmin.
 -- Run them all with:  mysql -ujetson -porin -t < sql/queries.sql
 --
@@ -156,3 +157,112 @@ WHERE d.name = 'nick-laptop'
   AND c.started_at >= UTC_TIMESTAMP() - INTERVAL 30 DAY
 GROUP BY i.if_type, i.mac_address, c.local_ip
 ORDER BY first_seen_utc;
+
+
+-- ============================================================================
+-- Stretch goals: comparing the two capture points.
+-- These are the queries behind web/compare.php and web/capture.php.
+-- New columns (sql/stretch.sql): reported_by is the capture point that sent the
+-- row first, confirmed_by is the second one that saw the same connection, and
+-- confirmed_bytes_* are that second one's counts. Aliases: a = a connection,
+-- b = the same connection as the other capture point reported it, r / f = the
+-- capture points behind reported_by / confirmed_by.
+-- ============================================================================
+
+-- 9. Which connections did only one capture point see?
+--    Self-join: for each unconfirmed row a, look for a row b that the OTHER
+--    capture point reported for the same interface, addresses, ports and
+--    protocol within two minutes. LEFT JOIN + IS NULL keeps the rows with no such partner.
+-- Tables: connection (twice), capture_point, interface, device.
+SELECT a.connection_id, a.started_at AS started_utc, d.name AS device, a.direction,
+       a.remote_ip, a.remote_port, a.protocol, r.hostname AS seen_only_by
+FROM connection a
+JOIN capture_point r ON r.capture_point_id = a.reported_by
+JOIN interface i ON i.mac_address = a.mac_address
+JOIN device d ON d.device_id = i.device_id
+LEFT JOIN connection b
+        ON b.mac_address = a.mac_address
+       AND b.local_ip = a.local_ip AND b.local_port = a.local_port
+       AND b.remote_ip = a.remote_ip AND b.remote_port = a.remote_port
+       AND b.protocol = a.protocol
+       AND b.started_at BETWEEN a.started_at - INTERVAL 120 SECOND
+                            AND a.started_at + INTERVAL 120 SECOND
+       AND b.reported_by <> a.reported_by
+WHERE a.confirmed_by IS NULL
+  AND b.connection_id IS NULL
+  AND a.started_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY
+ORDER BY a.started_at DESC
+LIMIT 200;
+
+-- 10. Which connections did both capture points see, but at start times too
+--     far apart to be merged into one row?
+--     The same self-join as 9, keeping the pairs that DO exist.
+--     b.reported_by > a.reported_by lists each pair once instead of twice.
+-- Tables: connection (twice), capture_point (twice), interface, device.
+SELECT a.connection_id AS id_a, b.connection_id AS id_b, d.name AS device,
+       a.remote_ip, a.remote_port,
+       r.hostname AS first_point, a.started_at AS first_started_utc,
+       f.hostname AS second_point, b.started_at AS second_started_utc,
+       TIMESTAMPDIFF(SECOND, a.started_at, b.started_at) AS seconds_apart
+FROM connection a
+JOIN connection b
+        ON b.mac_address = a.mac_address
+       AND b.local_ip = a.local_ip AND b.local_port = a.local_port
+       AND b.remote_ip = a.remote_ip AND b.remote_port = a.remote_port
+       AND b.protocol = a.protocol
+       AND b.started_at BETWEEN a.started_at - INTERVAL 120 SECOND
+                            AND a.started_at + INTERVAL 120 SECOND
+       AND b.reported_by > a.reported_by
+JOIN capture_point r ON r.capture_point_id = a.reported_by
+JOIN capture_point f ON f.capture_point_id = b.reported_by
+JOIN interface i ON i.mac_address = a.mac_address
+JOIN device d ON d.device_id = i.device_id
+WHERE a.confirmed_by IS NULL
+  AND b.confirmed_by IS NULL
+  AND a.started_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY
+ORDER BY a.started_at DESC
+LIMIT 200;
+
+-- 11. On which merged connections do the two byte counts differ by more than 10%?
+--     A merged row holds both views, so no self-join is needed here.
+--     The margin is measured against the bigger of the two counts.
+-- Tables: connection, capture_point (twice), interface, device.
+SELECT a.connection_id, a.started_at AS started_utc, d.name AS device,
+       r.hostname AS first_point, a.bytes_sent, a.bytes_received,
+       f.hostname AS second_point, a.confirmed_bytes_sent, a.confirmed_bytes_received
+FROM connection a
+JOIN capture_point r ON r.capture_point_id = a.reported_by
+JOIN capture_point f ON f.capture_point_id = a.confirmed_by
+JOIN interface i ON i.mac_address = a.mac_address
+JOIN device d ON d.device_id = i.device_id
+WHERE (ABS(a.bytes_sent - a.confirmed_bytes_sent) * 100 > 10 * GREATEST(a.bytes_sent, a.confirmed_bytes_sent)
+    OR ABS(a.bytes_received - a.confirmed_bytes_received) * 100 > 10 * GREATEST(a.bytes_received, a.confirmed_bytes_received))
+  AND a.started_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY
+ORDER BY a.started_at DESC
+LIMIT 200;
+
+-- 12. Which inbound connections hit an unregistered port, and who saw them?
+--     Report 7 again, with the seen-by column. CONCAT_WS skips a NULL, so a
+--     row seen by one capture point shows one hostname and a merged row shows two.
+-- Tables: connection, capture_point (twice), interface, device, organization.
+SELECT a.connection_id, a.started_at AS started_utc, d.name AS device,
+       a.local_port, a.protocol, a.remote_ip, o.org_name,
+       CONCAT_WS(' + ', r.hostname, f.hostname) AS seen_by
+FROM connection a
+JOIN capture_point r ON r.capture_point_id = a.reported_by
+LEFT JOIN capture_point f ON f.capture_point_id = a.confirmed_by
+JOIN interface i ON i.mac_address = a.mac_address
+JOIN device d ON d.device_id = i.device_id
+LEFT JOIN organization o ON o.org_id = a.org_id
+WHERE a.direction = 'inbound'
+  AND a.svc_device_id IS NULL
+  AND a.started_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY
+ORDER BY a.started_at DESC
+LIMIT 200;
+
+-- 13. Is each capture point still reporting?
+--     Reads the capture_point_health view (defined in sql/stretch.sql).
+SELECT hostname, last_report_at, minutes_since_report,
+       rows_last_hour, rows_last_24h, rows_per_hour
+FROM capture_point_health
+ORDER BY hostname;

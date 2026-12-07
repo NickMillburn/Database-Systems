@@ -18,6 +18,8 @@
  *                  saying how the page meets the assignment requirements
  *   page_footer()  prints the closing tags
  *   show_table()   prints query results as an HTML table
+ *   show_sql()     prints the collapsed "Show the SQL this ran" box
+ *   sql_mark() / sql_since()   used to collect the SQL a part of a page ran
  *   options()      builds the <option> tags for a dropdown
  *
  * THE IMPORTANT IDEA: PREPARED STATEMENTS
@@ -60,6 +62,7 @@ function db()
 // $types is the bind_param string ("i" = integer, "s" = string), one letter per "?".
 function rows($sql, $types = "", $params = [])
 {
+    sql_log($sql);
     // step 1, prepare: send the SQL with its ? placeholders to the database
     $stmt = db()->prepare($sql);
     if ($types !== "") {
@@ -77,6 +80,7 @@ function rows($sql, $types = "", $params = [])
 // Run an INSERT or UPDATE as a prepared statement. Returns the number of rows it changed.
 function run($sql, $types = "", $params = [])
 {
+    sql_log($sql);
     // same prepare / bind / execute steps as rows()
     $stmt = db()->prepare($sql);
     if ($types !== "") {
@@ -87,6 +91,30 @@ function run($sql, $types = "", $params = [])
     $changed = $stmt->affected_rows;
     $stmt->close();
     return $changed;
+}
+
+// Every statement rows() and run() were given, in the order they ran. This is what
+// lets a page show its SQL without keeping a second copy of each query.
+// Called with a statement it adds it to the list. Called with nothing it returns the list.
+function sql_log($sql = null)
+{
+    static $log = [];
+    if ($sql !== null) {
+        $log[] = $sql;
+    }
+    return $log;
+}
+
+// sql_mark() before a part of a page and sql_since($mark) after it give the
+// statements that part ran.
+function sql_mark()
+{
+    return count(sql_log());
+}
+
+function sql_since($mark)
+{
+    return array_slice(sql_log(), $mark);
 }
 
 // ---- Section 3: small formatting helpers ----
@@ -132,6 +160,8 @@ function page_header($title, $refresh = 0, $about = "")
         "reports.php" => "Reports",
         "connections.php" => "Connections",
         "add_connection.php" => "Log a connection",
+        "capture.php" => "Capture points",
+        "compare.php" => "Comparison",
         "manage.php" => "Manage",
     ];
     // the file being viewed right now, so its link can be highlighted
@@ -224,4 +254,33 @@ function options($options, $selected)
         $html .= "<option value=\"" . h($value) . "\"$sel>" . h($label) . "</option>";
     }
     return $html;
+}
+
+// The collapsed "Show the SQL this ran" box. $sql is one statement or a list of them.
+// The text shown is what was sent to prepare(), so user values still appear as ?.
+function show_sql($sql, $summary = "Show the SQL this ran")
+{
+    $statements = [];
+    foreach ((array) $sql as $one) {
+        // Queries written inside indented PHP carry that indentation on every line
+        // after the first. Strip the part all of those lines share.
+        $lines = explode("\n", trim($one));
+        $shared = null;
+        foreach (array_slice($lines, 1) as $line) {
+            if (trim($line) !== "") {
+                $indent = strlen($line) - strlen(ltrim($line));
+                $shared = $shared === null ? $indent : min($shared, $indent);
+            }
+        }
+        foreach ($lines as $n => $line) {
+            if ($n > 0 && $shared) {
+                $lines[$n] = (string) substr($line, min($shared, strlen($line)));
+            }
+        }
+        $statements[] = implode("\n", $lines) . ";";
+    }
+    if (!$statements) {
+        return;
+    }
+    echo "<details>\n<summary>" . h($summary) . "</summary>\n<pre>" . h(implode("\n\n", $statements)) . "</pre>\n</details>\n";
 }
