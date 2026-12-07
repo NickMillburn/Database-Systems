@@ -20,6 +20,7 @@
 -- page's inputs filled in, so they can be pasted into phpMyAdmin's SQL tab.
 -- Times are stored in UTC, so "now" is UTC_TIMESTAMP(), not NOW().
 
+-- Makes every statement below apply to the netobs database.
 USE netobs;
 
 -- 1. Which device made the most outbound connections this week?

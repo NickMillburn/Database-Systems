@@ -21,6 +21,7 @@ require_once __DIR__ . "/db.php";
 
 // ---- Section 1: health, from the view ----
 $mark = sql_mark();
+// Reads one row per capture point from the health view and labels it reporting, stale or never reported.
 $health = rows(
     "SELECT hostname AS capture_point,
             CASE WHEN last_report_at IS NULL THEN 'never reported'
@@ -42,6 +43,7 @@ $health_sql = sql_since($mark);
 // The ids are integers from the database. The hostnames only become column
 // headings, and anything outside letters, digits, dot and dash is stripped first.
 $columns = "";
+// The query in the loop header lists the capture points by hostname.
 foreach (rows("SELECT capture_point_id, hostname FROM capture_point ORDER BY hostname") as $cp) {
     $id = (int) $cp["capture_point_id"];
     $heading = preg_replace('/[^A-Za-z0-9.-]/', '', $cp["hostname"]);
@@ -49,6 +51,7 @@ foreach (rows("SELECT capture_point_id, hostname FROM capture_point ORDER BY hos
 }
 $mark = sql_mark();
 $hour = "DATE_FORMAT(" . local_time("c.started_at") . ", '%a %H:00')";
+// Counts, for each hour of the last 24, how many connections each capture point saw and how many both saw.
 $hourly = rows(
     "SELECT $hour AS hour_local$columns,
        SUM(c.confirmed_by IS NOT NULL) AS seen_by_both
@@ -63,6 +66,7 @@ $hourly_sql = sql_since($mark);
 
 // ---- Section 3: one device's connections with the seen-by column ----
 $devices = [];
+// Lists the devices by name for the Device dropdown.
 foreach (rows("SELECT device_id, name FROM device ORDER BY name") as $d) {
     $devices[$d["device_id"]] = $d["name"];
 }
@@ -72,6 +76,7 @@ if (!isset($devices[$device_id])) {
 }
 $days = max(1, min(365, (int) ($_GET["days"] ?? 1)));
 
+// Lists one device's newest 200 connections, with which capture points saw each one and both pairs of byte counts.
 $sql = "SELECT c.connection_id AS id, " . local_time("c.started_at") . " AS started_local,
        i.if_type AS interface, c.direction, c.access_path,
        CONCAT(c.remote_ip, ':', c.remote_port) AS remote_end, c.protocol,
@@ -91,7 +96,7 @@ LIMIT 200";
 $mark = sql_mark();
 $connections = rows($sql, "ii", [$device_id, $days]);
 
-// how many of that device's connections each combination of capture points saw
+// Counts that device's connections for each combination of capture points that saw them.
 $seen_summary = rows(
     "SELECT COALESCE(CONCAT_WS(' + ', r.hostname, f.hostname), 'not captured') AS seen_by,
             COUNT(*) AS connections

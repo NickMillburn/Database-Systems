@@ -35,6 +35,7 @@ function interface_device($mac)
 {
     static $cache = [];
     if (!isset($cache[$mac])) {
+        // Looks up the device that owns the interface with this MAC address.
         $found = rows(
             "SELECT d.device_id, d.name
              FROM interface i JOIN device d ON d.device_id = i.device_id
@@ -78,6 +79,7 @@ function service_at($device_id, $port, $protocol)
     static $cache = [];
     $key = "$device_id/$port/$protocol";
     if (!array_key_exists($key, $cache)) {
+        // Looks up the registered service on this device, port and protocol, with its device's name.
         $found = rows(
             "SELECT s.service_name, d.name
              FROM service s JOIN device d ON d.device_id = s.device_id
@@ -96,6 +98,7 @@ function device_at_ip($ip)
 {
     static $cache = [];
     if (!isset($cache[$ip])) {
+        // Finds the device whose interface most recently used this address as its local IP.
         $found = rows(
             "SELECT i.device_id
              FROM connection c JOIN interface i ON i.mac_address = c.mac_address
@@ -117,6 +120,7 @@ function org_for_ip($ip)
 {
     static $cache = [];
     if (!isset($cache[$ip])) {
+        // Finds the organization on the most recent connection to this remote address.
         $found = rows(
             "SELECT c.org_id, o.org_name
              FROM connection c JOIN organization o ON o.org_id = c.org_id
@@ -138,6 +142,7 @@ function org_by_name($name)
 {
     static $cache = [];
     if (!array_key_exists($name, $cache)) {
+        // Looks up one organization by its exact name.
         $found = rows("SELECT org_id, org_name FROM organization WHERE org_name = ?", "s", [$name]);
         $cache[$name] = $found ? $found[0] : null;
     }
@@ -201,6 +206,7 @@ function link_connection($c, $device_id)
 // Returns the new connection_id.
 function insert_connection($c, $links, $source, $reported_by = null)
 {
+    // Adds one row to the connection table with its foreign keys already filled in.
     run(
         "INSERT INTO connection
             (mac_address, org_id, svc_device_id, svc_port, svc_protocol,

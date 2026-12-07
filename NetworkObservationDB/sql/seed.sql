@@ -16,9 +16,11 @@
 -- All of it is made up for the simulation (the MAC and IP addresses are not real).
 -- ============================================================================
 
+-- Makes every statement below apply to the netobs database.
 USE netobs;
 
 -- ---- Section 1: devices ----
+-- Adds the devices on my network.
 -- The ids are written out (instead of left to AUTO_INCREMENT) so the rows below
 -- can refer to them. unknown-device has no owner, so that column is NULL.
 INSERT INTO device (device_id, name, device_type, owner, registered_on) VALUES
@@ -38,6 +40,7 @@ INSERT INTO device (device_id, name, device_type, owner, registered_on) VALUES
     (14, 'unknown-device',  'unknown', NULL,        '2026-11-01');
 
 -- ---- Section 2: interfaces ----
+-- Adds each device's interfaces.
 -- The middle column is the device_id foreign key. Devices on Tailscale have two
 -- rows: their normal network card and their Tailscale interface.
 -- Tailscale interfaces get the MAC that Tailscale assigns them (02:... = locally administered).
@@ -64,6 +67,7 @@ INSERT INTO interface (mac_address, device_id, if_type) VALUES
     ('7a:11:9c:10:00:14', 14, 'wifi');
 
 -- ---- Section 3: services ----
+-- Adds the services the devices run.
 -- (device_id, port, protocol) is the key. Port 22 and port 445 appear several
 -- times, which is fine because each is on a different device.
 INSERT INTO service (device_id, port, protocol, service_name) VALUES
@@ -82,6 +86,7 @@ INSERT INTO service (device_id, port, protocol, service_name) VALUES
     (12, 631,   'tcp', 'Printing (IPP)');
 
 -- ---- Section 4: organizations ----
+-- Adds the outside organizations the connections can belong to.
 -- country is a 2-letter code. asn is the organization's network number on the internet.
 INSERT INTO organization (org_id, org_name, country, asn) VALUES
     (1,  'Google',         'US', 15169),

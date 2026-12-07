@@ -21,9 +21,11 @@
 -- capture agents existed (or typed in by hand) has reported_by NULL as well.
 -- ============================================================================
 
+-- Makes every statement below apply to the netobs database.
 USE netobs;
 
 -- ---- Section 1: capture points ----
+-- Creates the capture_point table. One row is a machine that reports connections.
 -- last_report_at is set by web/ingest.php every time the agent on that machine
 -- sends a batch, even an empty one, so it works as a heartbeat.
 CREATE TABLE IF NOT EXISTS capture_point (
@@ -32,14 +34,17 @@ CREATE TABLE IF NOT EXISTS capture_point (
     last_report_at   DATETIME NULL
 ) ENGINE=InnoDB;
 
--- The two machines from the proposal: the Proxmox server and a Raspberry Pi.
+-- Adds the two machines from the proposal: the Proxmox server and a Raspberry Pi.
+-- IGNORE skips one that is already there.
 INSERT IGNORE INTO capture_point (hostname) VALUES ('pve'), ('pihome-node-01');
+-- Clears every capture point's last report time.
 -- This file only runs when connection has no capture columns, so no row in it
 -- came from a capture point. If capture_point survived a reset of the other
 -- tables, forget its old report times so the agents fill the history in again.
 UPDATE capture_point SET last_report_at = NULL;
 
 -- ---- Section 2: new columns on connection ----
+-- Adds four columns to connection, a foreign key on two of them, and the matching index.
 -- All four are nullable, so every existing row and every existing INSERT stays valid.
 ALTER TABLE connection
     ADD COLUMN reported_by              INT NULL,
@@ -56,6 +61,7 @@ ALTER TABLE connection
 -- index to a database that ran this file before the index was in it.
 
 -- ---- Section 3: health view ----
+-- Creates the capture_point_health view.
 -- One row per capture point: when it last reported and how many connections it
 -- saw (as first reporter or as the confirming one) in the last hour and day.
 -- LEFT JOIN so a capture point that has reported nothing still gets a row.

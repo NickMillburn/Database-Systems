@@ -29,10 +29,12 @@ $paths = ["" => "any", "lan" => "lan", "internet" => "internet", "tailscale" => 
           "cloudflare_tunnel" => "cloudflare_tunnel", "port_forward" => "port_forward"];
 
 $devices = ["" => "any"];
+// Lists the devices by name for the Device dropdown.
 foreach (rows("SELECT device_id, name FROM device ORDER BY name") as $d) {
     $devices[$d["device_id"]] = $d["name"];
 }
 $orgs = ["" => "any"];
+// Lists the organizations by name for the Organization dropdown.
 foreach (rows("SELECT org_id, org_name FROM organization ORDER BY org_name") as $o) {
     $orgs[$o["org_id"]] = $o["org_name"];
 }
@@ -97,7 +99,7 @@ LEFT JOIN service s ON s.device_id = c.svc_device_id
                    AND s.port = c.svc_port
                    AND s.protocol = c.svc_protocol";
 
-// query 1: how many rows match the filters, and their byte totals
+// Query 1: counts the connections that match the filters and totals their bytes.
 $mark = sql_mark();
 $totals = rows(
     "SELECT COUNT(*) AS n, COALESCE(SUM(c.bytes_sent), 0) AS sent, COALESCE(SUM(c.bytes_received), 0) AS received
@@ -106,7 +108,8 @@ $totals = rows(
     $params
 )[0];
 
-// query 2: the newest 200 matching rows. Same $types and $params as query 1.
+// Query 2: lists the newest 200 connections that match the filters, with names instead of ids.
+// Same $types and $params as query 1.
 // TIMESTAMPDIFF gives the duration. CONCAT glues IP and port into one column.
 $sql = "SELECT c.connection_id AS id, " . local_time("c.started_at") . " AS started_local,
        TIMESTAMPDIFF(SECOND, c.started_at, c.ended_at) AS seconds,

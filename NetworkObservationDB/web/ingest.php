@@ -55,6 +55,7 @@ if ($is_post) {
     }
 }
 $hostname = (string) ($is_post ? ($body["hostname"] ?? "") : ($_GET["hostname"] ?? ""));
+// Looks up the capture point with the hostname the agent gave.
 $capture_point = rows("SELECT capture_point_id, last_report_at FROM capture_point WHERE hostname = ?", "s", [$hostname]);
 if (!$capture_point) {
     reply(404, ["error" => "$hostname is not a registered capture point. Add it on the Manage page."]);
@@ -66,6 +67,7 @@ if (!$is_post) {
     // An agent that has never reported starts after the newest row that did not
     // come from a capture point, so adding agents to a database that already has
     // generated history does not repeat that history.
+    // The query finds the end time of the newest connection that did not come from a capture point.
     $resume = $capture_point[0]["last_report_at"]
            ?? rows("SELECT MAX(ended_at) AS newest FROM connection WHERE reported_by IS NULL")[0]["newest"];
     reply(200, [
@@ -73,6 +75,7 @@ if (!$is_post) {
         "last_report_at" => $capture_point[0]["last_report_at"],
         "resume_from" => $resume,
         "merge_window" => MERGE_WINDOW,
+        // Lists every registered interface with its device name, so the agent knows which MAC addresses are mine.
         "interfaces" => rows(
             "SELECT i.mac_address AS mac, d.name AS device, i.if_type
              FROM interface i JOIN device d ON d.device_id = i.device_id
@@ -110,7 +113,8 @@ function store_report($me, $r, $source)
         throw new InvalidArgumentException("started_at and ended_at must be UTC YYYY-MM-DD HH:MM:SS, in that order.");
     }
 
-    // Rows any capture point already reported for this same connection.
+    // Finds the rows a capture point already reported for this same connection: same
+    // interface, addresses, ports and protocol, starting within MERGE_WINDOW seconds.
     // idx_conn_mac_started narrows this to one interface and a few seconds.
     $matches = rows(
         "SELECT connection_id, reported_by, confirmed_by
@@ -134,7 +138,8 @@ function store_report($me, $r, $source)
         }
     }
     if ($unconfirmed !== null) {
-        // the merge: keep the first reporter's row and add this side's counts to it
+        // The merge: marks the first reporter's row as confirmed by this capture point
+        // and stores this side's byte counts on it.
         run(
             "UPDATE connection
              SET confirmed_by = ?, confirmed_bytes_sent = ?, confirmed_bytes_received = ?
@@ -157,6 +162,7 @@ function store_report($me, $r, $source)
 $source = ($body["simulated"] ?? false) ? "capture-sim" : "capture";
 $result = ["inserted" => 0, "merged" => 0, "duplicate" => 0, "rejected_count" => 0, "rejected" => []];
 
+// Takes the named lock so two batches cannot be stored at the same time. Waits up to 30 seconds for it.
 if (!rows("SELECT GET_LOCK('netobs_ingest', 30) AS got")[0]["got"]) {
     reply(503, ["error" => "Another batch is still being stored. Try again."]);
 }
@@ -173,12 +179,15 @@ try {
             }
         }
     }
+    // Records that this capture point reported just now (the heartbeat).
     run("UPDATE capture_point SET last_report_at = UTC_TIMESTAMP() WHERE capture_point_id = ?", "i", [$me]);
     db()->commit();
 } catch (mysqli_sql_exception $e) {
     db()->rollback();
+    // Gives the lock back so the next batch can go, even though this one failed.
     rows("SELECT RELEASE_LOCK('netobs_ingest')");
     reply(500, ["error" => "Database refused the batch: " . $e->getMessage()]);
 }
+// Gives the lock back so the next batch can go.
 rows("SELECT RELEASE_LOCK('netobs_ingest')");
 reply(200, $result);

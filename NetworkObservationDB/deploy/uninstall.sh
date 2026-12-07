@@ -25,6 +25,7 @@ echo "Removed the capture agent services and the web pages."
 
 # optional: delete the database and all its data
 if [[ "${1:-}" == "--drop-db" ]]; then
+    # Deletes the whole netobs database: every table, the view and all the data.
     mysql -e "DROP DATABASE IF EXISTS netobs;"
     echo "Dropped the netobs database (the jetson login was left in place)."
 fi

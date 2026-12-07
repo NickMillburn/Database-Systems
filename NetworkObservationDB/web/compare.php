@@ -52,7 +52,9 @@ $seen_by = "CONCAT_WS(' + ', r.hostname, f.hostname)";
 
 // ---- Section 3: the summary boxes ----
 $mark = sql_mark();
-// One pass over the captured rows in the window. Each SUM counts the rows where its condition is true.
+// Counts the captured connections in the window four ways: all of them, the ones both capture
+// points saw, the ones whose byte counts disagree, and the inbound ones on unregistered ports.
+// One pass over the rows. Each SUM counts the rows where its condition is true.
 $summary = rows(
     "SELECT COUNT(*) AS captured,
             COALESCE(SUM(a.confirmed_by IS NOT NULL), 0) AS seen_by_both,
@@ -65,7 +67,8 @@ $summary = rows(
     [$margin, $margin, $days]
 )[0];
 // The other two boxes need the self-join, so each is its own query.
-// Pairs that were not merged because their start times were too far apart:
+// Counts the pairs of rows that are the same connection but were not merged, because the two
+// capture points reported start times too far apart.
 $clock_pairs = rows(
     "SELECT COUNT(*) AS n
      FROM connection a
@@ -75,7 +78,7 @@ $clock_pairs = rows(
     "i",
     [$days]
 )[0]["n"];
-// Rows with no partner at all:
+// Counts the rows only one capture point reported, with no matching row from the other.
 $one_sided = rows(
     "SELECT COUNT(*) AS n
      FROM connection a
@@ -95,6 +98,8 @@ $box_sql = sql_since($mark);
 $breakdown = [];
 switch ($v) {
     case "onesided":
+        // The FROM and WHERE shared by the two queries in this view: unmerged rows that have no
+        // matching row from the other capture point.
         $from = "FROM connection a
 JOIN capture_point r ON r.capture_point_id = a.reported_by
 JOIN interface i ON i.mac_address = a.mac_address
@@ -105,6 +110,7 @@ LEFT JOIN connection b
 WHERE a.confirmed_by IS NULL
   AND b.connection_id IS NULL
   AND a.started_at >= UTC_TIMESTAMP() - INTERVAL ? DAY";
+        // Lists the newest 200 connections that only one capture point saw.
         $sql = "SELECT a.connection_id AS id, " . local_time("a.started_at") . " AS started_local,
        d.name AS device, a.direction, a.access_path,
        CONCAT(a.local_ip, ':', a.local_port) AS local_end,
@@ -115,11 +121,13 @@ ORDER BY a.started_at DESC
 LIMIT 200";
         $types = "i";
         $params = [$days];
-        // the same rows counted per capture point: who is seeing things the other misses
+        // Counts the same rows per capture point, to show who is seeing things the other misses.
         $breakdown = rows("SELECT r.hostname AS seen_only_by, COUNT(*) AS connections\n$from\nGROUP BY r.hostname ORDER BY connections DESC", $types, $params);
         break;
 
     case "bytes":
+        // Lists the newest 200 merged connections whose two byte counts differ by more than the margin,
+        // with how far apart they are in percent.
         $sql = "SELECT a.connection_id AS id, " . local_time("a.started_at") . " AS started_local,
        d.name AS device, a.direction,
        CONCAT(a.remote_ip, ':', a.remote_port) AS remote_end,
@@ -144,6 +152,8 @@ LIMIT 200";
         break;
 
     case "clock":
+        // Lists the newest 200 pairs of rows that are the same connection, reported by the two
+        // capture points at start times too far apart to merge.
         // b.reported_by > a.reported_by lists each pair once instead of twice
         $sql = "SELECT a.connection_id AS id_a, b.connection_id AS id_b,
        d.name AS device, a.direction,
@@ -169,6 +179,7 @@ LIMIT 200";
         break;
 
     case "unregistered":
+        // Lists the newest 200 inbound connections to a port with no registered service, with who saw them.
         $sql = "SELECT a.connection_id AS id, " . local_time("a.started_at") . " AS started_local,
        d.name AS device, a.local_port, a.protocol, a.remote_ip,
        o.org_name AS organization, a.access_path, $seen_by AS seen_by

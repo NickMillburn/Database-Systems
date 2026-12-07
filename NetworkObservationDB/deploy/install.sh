@@ -99,6 +99,7 @@ ROOT_SQL=(mysql)
 if [[ -n "${DB_ROOT_PASS:-}" ]]; then
     ROOT_SQL=(mysql -uroot "-p${DB_ROOT_PASS}")
 fi
+# SELECT 1 reads no table and returns one row. It only proves that the root login works.
 if ! "${ROOT_SQL[@]}" -e "SELECT 1" >/dev/null 2>&1; then
     echo "Could not log in to the database as root."
     echo "If root has a password, run:  sudo DB_ROOT_PASS=yourpassword bash deploy/install.sh $*"
@@ -114,12 +115,15 @@ if [[ $DEV -eq 0 ]]; then
 fi
 
 step "Database $DB_NAME and user $DB_USER"
+# Creates the database and the jetson login if they are missing, and gives that login
+# full rights on this one database only.
 "${ROOT_SQL[@]}" <<SQL
 CREATE DATABASE IF NOT EXISTS $DB_NAME;
 CREATE USER IF NOT EXISTS '$DB_USER'@'localhost' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON $DB_NAME.* TO '$DB_USER'@'localhost';
 FLUSH PRIVILEGES;
 SQL
+# The same do-nothing query, this time to prove the jetson login and its password work.
 if ! mysql -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" -e "SELECT 1" >/dev/null 2>&1; then
     echo "The $DB_USER account exists but its password is not '$DB_PASS'."
     echo "Either change it back or put the real password in web/config.php."
@@ -127,6 +131,7 @@ if ! mysql -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" -e "SELECT 1" >/dev/null 2>&1; t
 fi
 
 # only load the schema when the tables are missing (or --reset was given), so a rerun keeps the data
+# Counts the tables named connection in this database. 0 means the schema is not loaded yet.
 HAS_TABLES=$("${ROOT_SQL[@]}" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NAME' AND table_name='connection'")
 if [[ $RESET -eq 1 || "$HAS_TABLES" == "0" ]]; then
     echo "Loading sql/schema.sql and sql/seed.sql"
@@ -139,6 +144,7 @@ fi
 # The stretch goal tables are an add-on to the base schema. A fresh or reset
 # connection table does not have the reported_by column yet, and neither does a
 # database installed before the stretch goals. Both get stretch.sql.
+# Counts the columns named reported_by on connection. 0 means stretch.sql has not been run.
 HAS_CAPTURE=$("${ROOT_SQL[@]}" -N -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='$DB_NAME' AND table_name='connection' AND column_name='reported_by'")
 if [[ "$HAS_CAPTURE" == "0" ]]; then
     echo "Loading sql/stretch.sql"
@@ -148,9 +154,11 @@ else
 fi
 
 # A database that loaded stretch.sql before it had idx_conn_match gets the index here.
+# Counts the index entries named idx_conn_match on connection. 0 means the index is missing.
 HAS_MATCH_INDEX=$("${ROOT_SQL[@]}" -N -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='$DB_NAME' AND table_name='connection' AND index_name='idx_conn_match'")
 if [[ "$HAS_MATCH_INDEX" == "0" ]]; then
     echo "Adding the idx_conn_match index to connection"
+    # Adds the index the Comparison page's self-joins use to find the matching row.
     "${ROOT_SQL[@]}" "$DB_NAME" -e "ALTER TABLE connection ADD INDEX idx_conn_match (mac_address, remote_ip, remote_port, local_port, started_at)"
 fi
 

@@ -68,6 +68,7 @@ $days = max(1, min(365, $days));
 
 // device list for the dropdown, and the chosen device for questions 2 and 8
 $devices = [];
+// Lists the devices by name.
 foreach (rows("SELECT device_id, name FROM device ORDER BY name") as $d) {
     $devices[$d["device_id"]] = $d["name"];
 }
@@ -86,6 +87,7 @@ if (isset($default_device[$r])) {
 $link = null;
 switch ($r) {
     case 1:
+        // Counts each device's outbound connections and bytes sent in the window, busiest device first.
         // Q1. connection -> interface -> device (3 tables).
         // Keep outbound rows inside the window, then GROUP BY device and count them.
         $sql = "SELECT d.device_id AS _device_id, d.name AS device,
@@ -105,6 +107,7 @@ ORDER BY connections DESC";
         break;
 
     case 2:
+        // Totals what one device sent to inbound visitors in the window, split by access path.
         // Q2. connection -> interface (2 tables).
         // Inbound traffic to one device, grouped by access path. bytes_sent is from my
         // device's side, so it is how much the device sent out to the people watching.
@@ -125,6 +128,7 @@ ORDER BY bytes_sent DESC";
         break;
 
     case 3:
+        // Finds the ten organizations my devices connected out to most in the window.
         // Q3. connection -> organization, connection -> interface (3 tables).
         // COUNT(DISTINCT i.device_id) = how many different devices talked to that org.
         // ORDER BY ... DESC LIMIT 10 keeps the ten biggest.
@@ -148,6 +152,7 @@ LIMIT 10";
         break;
 
     case 4:
+        // Lists each registered service that was reached from outside, by access path, with how often and when last.
         // Q4. connection -> service -> device (3 tables).
         // The join to service uses all three key columns because service has a 3-column
         // primary key. An inner JOIN drops connections that matched no service.
@@ -167,6 +172,7 @@ ORDER BY connections DESC";
         break;
 
     case 5:
+        // Finds the hour of the day in which each device made the most connections.
         // Q5. connection -> interface -> device (3 tables), using two subqueries.
         // "h" counts connections per device per local hour. "m" finds each device's
         // biggest count. Joining the two keeps only the busiest hour (ties show both).
@@ -197,6 +203,7 @@ ORDER BY h.name, h.local_hour";
         break;
 
     case 6:
+        // Finds the device and organization pairs whose first ever contact was inside the window.
         // Q6. connection -> interface -> device, connection -> organization (4 tables) plus a subquery.
         // NOT EXISTS throws out any device + organization pair that also appears
         // before the window started, so only first-time contacts are left.
@@ -229,6 +236,7 @@ ORDER BY first_contact_local DESC";
         break;
 
     case 7:
+        // Lists the inbound connections in the window that hit a port with no registered service.
         // Q7. connection -> interface -> device, connection -> organization (4 tables).
         // No TARGETS link means the three svc_ columns are NULL.
         // LEFT JOIN because some outside addresses have no organization.
@@ -249,6 +257,7 @@ LIMIT 200";
         break;
 
     case 8:
+        // Lists every local IP address each of one device's interfaces used in the window, with first and last use.
         // Q8. connection -> interface (2 tables).
         // GROUP BY interface + local_ip gives one row per address the device has used.
         // MIN and MAX of started_at give when each address was first and last seen.

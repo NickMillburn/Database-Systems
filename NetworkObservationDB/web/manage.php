@@ -67,6 +67,7 @@ try {
             // the rollback also removes the device row that was just added.
             db()->begin_transaction();
             try {
+                // Adds the device. A blank owner is stored as NULL and today becomes its registration date.
                 run(
                     "INSERT INTO device (name, device_type, owner, registered_on) VALUES (?, ?, NULLIF(?, ''), CURDATE())",
                     "sss",
@@ -74,6 +75,7 @@ try {
                 );
                 // the id MySQL just gave the new device, needed as the interface's foreign key
                 $device_id = db()->insert_id;
+                // Adds the new device's first interface.
                 run(
                     "INSERT INTO interface (mac_address, device_id, if_type) VALUES (?, ?, ?)",
                     "sis",
@@ -92,6 +94,7 @@ try {
         if ($mac === "") {
             $error = "MAC address must look like aa:bb:cc:dd:ee:ff.";
         } else {
+            // Adds one more interface to the chosen device.
             run(
                 "INSERT INTO interface (mac_address, device_id, if_type) VALUES (?, ?, ?)",
                 "sis",
@@ -110,6 +113,7 @@ try {
         } else {
             db()->begin_transaction();
             try {
+                // Adds the service to the chosen device.
                 run(
                     "INSERT INTO service (device_id, port, protocol, service_name) VALUES (?, ?, ?, ?)",
                     "iiss",
@@ -117,6 +121,7 @@ try {
                 );
                 // Inbound connections that already hit this device on this port had no
                 // service to point at. Now that it exists, link them (the TARGETS relationship).
+                // The UPDATE fills in the three svc_ columns on those rows and returns how many it changed.
                 $linked = run(
                     "UPDATE connection c
                      JOIN interface i ON i.mac_address = c.mac_address
@@ -145,6 +150,7 @@ try {
         if ($name === "" || ($country !== "" && strlen($country) != 2)) {
             $error = "An organization needs a name, and the country is a 2-letter code.";
         } else {
+            // Adds the organization. A blank country or ASN is stored as NULL.
             run(
                 "INSERT INTO organization (org_name, country, asn) VALUES (?, NULLIF(?, ''), NULLIF(?, ''))",
                 "sss",
@@ -159,6 +165,7 @@ try {
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
             $error = "Enter a valid IP address.";
         } else {
+            // Points every non-internal connection with this remote IP at the chosen organization.
             $changed = run(
                 "UPDATE connection SET org_id = ? WHERE remote_ip = ? AND direction <> 'internal'",
                 "is",
@@ -173,6 +180,7 @@ try {
         if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9.-]{0,59}$/', $hostname)) {
             $error = "A hostname is letters, digits, dots and dashes.";
         } else {
+            // Adds the capture point. Its last report time starts out NULL.
             run("INSERT INTO capture_point (hostname) VALUES (?)", "s", [$hostname]);
             $message = "Registered capture point $hostname. Its agent can report now.";
         }
@@ -188,10 +196,12 @@ $ran = sql_since($mark);
 // This runs after the form handling, so anything just added already shows up.
 // lists for the dropdowns and the tables at the bottom
 $devices = [];
+// Lists the devices by name for the Device dropdowns.
 foreach (rows("SELECT device_id, name FROM device ORDER BY name") as $d) {
     $devices[$d["device_id"]] = $d["name"];
 }
 $orgs = [];
+// Lists the organizations by name for the Organization dropdown.
 foreach (rows("SELECT org_id, org_name FROM organization ORDER BY org_name") as $o) {
     $orgs[$o["org_id"]] = $o["org_name"];
 }
@@ -199,6 +209,7 @@ $if_types = ["ethernet" => "ethernet", "wifi" => "wifi", "tailscale" => "tailsca
 $protocols = ["tcp" => "tcp", "udp" => "udp"];
 
 $mark = sql_mark();
+// Lists every device with how many interfaces it has and their MAC addresses.
 // device LEFT JOIN interface, so a device with no interfaces still appears.
 // GROUP_CONCAT squeezes all of a device's interfaces into one text column.
 $device_list = rows(
@@ -212,6 +223,7 @@ $device_list = rows(
 );
 $device_sql = sql_since($mark);
 $mark = sql_mark();
+// Lists every service with the name of the device it runs on.
 $service_list = rows(
     "SELECT d.name AS device, s.port, s.protocol, s.service_name AS service
      FROM service s JOIN device d ON d.device_id = s.device_id
@@ -219,9 +231,11 @@ $service_list = rows(
 );
 $service_sql = sql_since($mark);
 $mark = sql_mark();
+// Lists every organization.
 $org_list = rows("SELECT org_id AS id, org_name AS organization, country, asn FROM organization ORDER BY org_name");
 $org_sql = sql_since($mark);
 $mark = sql_mark();
+// Lists every capture point and when it last reported, in local time.
 $capture_list = rows(
     "SELECT capture_point_id AS id, hostname, " . local_time("last_report_at") . " AS last_report_local
      FROM capture_point ORDER BY hostname"

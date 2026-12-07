@@ -34,6 +34,7 @@ require_once __DIR__ . "/connection_lib.php";
 // ---- Section 1: dropdown contents ----
 // dropdown of my interfaces: MAC address => "device / type (MAC)". Joins interface to device.
 $interfaces = [];
+// Lists every interface with the name of the device it belongs to.
 foreach (rows(
     "SELECT i.mac_address, d.name, i.if_type
      FROM interface i JOIN device d ON d.device_id = i.device_id
@@ -43,6 +44,7 @@ foreach (rows(
 }
 // dropdown of organizations. The empty value means let step 4 work it out.
 $orgs = ["" => "auto (look up by remote IP)"];
+// Lists the organizations by name.
 foreach (rows("SELECT org_id, org_name FROM organization ORDER BY org_name") as $o) {
     $orgs[$o["org_id"]] = $o["org_name"];
 }
@@ -81,6 +83,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
     // step 2: no local IP typed in -> use the last one this interface was seen with
     if ($device && $c["local_ip"] === "") {
+        // Finds the local IP on this interface's most recent connection.
         $last = rows(
             "SELECT local_ip FROM connection WHERE mac_address = ? ORDER BY started_at DESC LIMIT 1",
             "s",

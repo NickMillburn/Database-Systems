@@ -33,11 +33,13 @@
 -- ============================================================================
 
 -- ---- Section 1: the database itself ----
+-- Creates the netobs database if it is not there yet.
 -- USE makes every statement below apply to netobs.
 CREATE DATABASE IF NOT EXISTS netobs;
 USE netobs;
 
 -- ---- Section 2: remove old copies of the tables ----
+-- Deletes the five tables and everything in them, if they exist.
 -- children first so the foreign keys do not block the drops
 DROP TABLE IF EXISTS connection;
 DROP TABLE IF EXISTS service;
@@ -48,7 +50,7 @@ DROP TABLE IF EXISTS device;
 -- ---- Section 3: the tables, parents first ----
 -- ENGINE=InnoDB is the MySQL storage engine that enforces foreign keys and supports transactions.
 --
--- A machine on the network.
+-- Creates the device table. One row is a machine on the network.
 CREATE TABLE device (
     -- surrogate key: MySQL hands out 1, 2, 3 ... on its own
     device_id     INT AUTO_INCREMENT PRIMARY KEY,
@@ -59,7 +61,8 @@ CREATE TABLE device (
     registered_on DATE NOT NULL
 ) ENGINE=InnoDB;
 
--- One way a device connects (Ethernet, Wi-Fi, Tailscale). HAS: device 1 : N interface.
+-- Creates the interface table. One row is one way a device connects (Ethernet, Wi-Fi,
+-- Tailscale). HAS: device 1 : N interface.
 CREATE TABLE interface (
     -- natural key: a MAC address is already unique, so no id column is needed
     mac_address CHAR(17) PRIMARY KEY,
@@ -69,7 +72,7 @@ CREATE TABLE interface (
     FOREIGN KEY (device_id) REFERENCES device(device_id)
 ) ENGINE=InnoDB;
 
--- Something a device listens for. Weak entity: port 8096 means nothing without
+-- Creates the service table. One row is something a device listens for. Weak entity: port 8096 means nothing without
 -- its device, so the device's key is part of the primary key. RUNS: device 1 : N service.
 CREATE TABLE service (
     device_id    INT NOT NULL,
@@ -82,7 +85,7 @@ CREATE TABLE service (
     FOREIGN KEY (device_id) REFERENCES device(device_id)
 ) ENGINE=InnoDB;
 
--- Who owns an outside address (Google, Cloudflare, an ISP).
+-- Creates the organization table. One row is who owns an outside address (Google, Cloudflare, an ISP).
 CREATE TABLE organization (
     org_id   INT AUTO_INCREMENT PRIMARY KEY,
     org_name VARCHAR(100) NOT NULL UNIQUE,
@@ -90,7 +93,7 @@ CREATE TABLE organization (
     asn      INT
 ) ENGINE=InnoDB;
 
--- One observed connection, seen from one of my interfaces.
+-- Creates the connection table. One row is one observed connection, seen from one of my interfaces.
 --   local_*  = my interface's end        remote_* = the other end
 --   bytes_sent / bytes_received are from my interface's point of view
 --   CONNECTS:   mac_address  (required)  which interface saw it

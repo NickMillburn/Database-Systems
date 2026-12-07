@@ -291,19 +291,19 @@ class World:
 
     def __init__(self, conn):
         with conn.cursor() as cur:
-            # device name -> device_id
+            # Reads every device. Kept as device name -> device_id.
             cur.execute("SELECT device_id, name FROM device")
             self.device_id = {name: dev_id for dev_id, name in cur.fetchall()}
-            # (device name, interface type) -> MAC address
+            # Reads every interface with its device's name. Kept as (device name, interface type) -> MAC address.
             cur.execute("SELECT i.mac_address, d.name, i.if_type FROM interface i "
                         "JOIN device d ON d.device_id = i.device_id ORDER BY i.mac_address")
             self.mac = {}
             for mac, name, if_type in cur.fetchall():
                 self.mac.setdefault((name, if_type), mac)
-            # the set of registered services, as (device_id, port, protocol) keys
+            # Reads every registered service. Kept as a set of (device_id, port, protocol) keys.
             cur.execute("SELECT device_id, port, protocol FROM service")
             self.services = set(cur.fetchall())
-            # organization name -> org_id
+            # Reads every organization. Kept as organization name -> org_id.
             cur.execute("SELECT org_id, org_name FROM organization")
             self.org_id = {name: org_id for org_id, name in cur.fetchall()}
 
@@ -434,6 +434,7 @@ def planted_oddities(world, now):
 # %s is PyMySQL's placeholder, the same idea as ? in the PHP pages: the values
 # are sent separately from the SQL text.
 # ==========================================================================
+# Adds one generated row to the connection table, with all 17 columns given.
 INSERT_SQL = (
     "INSERT INTO connection (mac_address, org_id, svc_device_id, svc_port, svc_protocol, "
     "local_ip, local_port, remote_ip, remote_port, protocol, started_at, ended_at, "
@@ -467,6 +468,7 @@ def catch_up(conn, world):
     """Fill the gap between the newest generated row and now. Returns the time it filled up to."""
     now = utcnow().replace(microsecond=0)
     with conn.cursor() as cur:
+        # Finds the end time of the newest connection this simulator generated.
         cur.execute("SELECT MAX(ended_at) FROM connection WHERE source IN ('generator', 'simulator')")
         newest = cur.fetchone()[0]
     oldest_allowed = now - timedelta(days=HISTORY_DAYS)
